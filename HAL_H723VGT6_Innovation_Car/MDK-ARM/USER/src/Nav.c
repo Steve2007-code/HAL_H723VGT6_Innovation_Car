@@ -101,7 +101,7 @@ static uint32_t s_manual_tick = 0;
                                           corner an arc and only 180 reversals spin */
 static float s_carrot_mm = NAV_CARROT_DEF_MM;
 /* G9 P2: task leg speed cap (provincial firmware runs 20cm/s: "车重，快了就打滑") */
-static float s_nav_vmax = 0.50f;
+static float s_nav_vmax = 0.65f;
 /* G9 P1: split-turn state (from Go.c go_split_start) */
 static float   s_lock_yaw  = 0.0f;
 static uint8_t s_split_wpi = 0xFF;
@@ -143,7 +143,7 @@ void Nav_SetCarrot(float mm)
 }
 float Nav_GetCarrot(void) { return s_carrot_mm; }
 
-static float s_turn_wz_max = 1.75f;
+static float s_turn_wz_max = 2.00f;
 /* 最小转向角速度: 麦轮原地转的静摩擦很大, 误差小的时候纯 P 输出只有 0.1 rad/s,
    车根本转不动 -> 卡在差 1~2 度处直到超时. 加个下限把它推过去. */
 #define NAV_TURN_MIN_WZ   0.25f
@@ -195,7 +195,7 @@ static uint32_t s_turn_ms = 0;
    避免「还在转就起步」: 转向残余 + 平移叠加时, 麦轮侧向刮地, 而这段滑移在
    里程计里完全看不见 (fb_vx/fb_vy 只反映轮子转速, 不反映车体侧滑)。
    2026-11-21 实测: 单腿直线误差 0mm, 组合整圈物理偏差 115mm, 怀疑点即此过渡。 */
-#define NAV_SETTLE_WAIT_MS   100u    /* G11: 300->100, shorter dwell per waypoint */
+#define NAV_SETTLE_WAIT_MS   50u    /* G11: 300->100, shorter dwell per waypoint */
 #define NAV_SETTLE_MAX_EXTRA 600u    /* 最长再等多久(卡住也不无限等) */
 #define NAV_SETTLE_V         0.015f  /* m/s,   平移速度归零阈值 */
 #define NAV_SETTLE_WZ        0.03f   /* rad/s, 角速度归零阈值 */
