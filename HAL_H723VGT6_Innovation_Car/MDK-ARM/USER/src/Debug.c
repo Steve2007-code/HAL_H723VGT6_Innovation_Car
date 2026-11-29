@@ -62,7 +62,7 @@ static uint8_t s_need_frame(char cmd)
     case 'v': case 's': case 'd': case 'g': case 'z':
     case 'p': case 'r': case 'k': case 'h': case 'c': case 'w':
     case 'f': case 'R': case 'y': case 'q': case 'a': case 'G': case 'A': case 'T':
-    case 'D': case 'S': case 'M':
+    case 'D': case 'S': case 'M': case 'X': case 'I':
         return 1;
     }
     return 0;
@@ -96,6 +96,7 @@ static void s_help(void)
     printf(" w <0|1>            手动看门狗开关\r\n");
     printf(" f <deg>            到点后对准朝向 (999=取消)\r\n");
     printf(" R <0|1|2>          跑内置路线 1/2=开始 0=停止\r\n");
+    printf("       注: <<R 1>> 自动切 yaw_mode=3(圆弧过渡), 停止时自动恢复\r\n");
     printf(" y <0|1|2|3>        转向策略 0锁车头 1只大角度 2跟随(默认) 3圆弧过渡\r\n");
     printf(" q <x> <y> [yaw]    按毫米设位姿(比 r 精确, 可停任意点)\r\n");
     printf(" a <deg>            原地转到指定角度(0右/90上/-90下/180左)\r\n");
@@ -104,6 +105,10 @@ static void s_help(void)
     printf(" T <wz>             原地转向限速 rad/s (0.3~2.5, 越小越慢但打滑越少)\r\n");
     printf(" D <a> [a_dec]      加/减速度 m/s^2 (T 形曲线); 只给一个数 = 加减速一致\r\n");
     printf(" S <ms>             转向后停稳驻留时长 ms (0~800), 默认 300, 越大越稳越慢\r\n");
+    printf(" X <gate> [k] [warn] 纯追踪横向闭环: 越过门限mm(45)/回拉系数(0.6)/告警mm(100)\r\n");
+    printf(" X 0                一键关闭横向闭环, 回到 2026-11-29 之前的跟随行为\r\n");
+    printf(" X <gate> [k] [warn] [carrot] 第4参=纯追踪前瞻mm(默认100), 越小拐角切角越少\r\n");
+    printf(" I                  强制恢复 IMU: 清 DEAD 标志 + 发软复位帧(链路恢复后用)\r\n");
     printf(" ---- 机械臂 (经 UART7 转发 F103) ----\r\n");
     printf(" M A <pos> [pps]    A 轴绝对位置(微步, 0~6500), 自动暂停视觉跟随\r\n");
     printf(" M B <pos> [pps]    B 轴绝对位置(微步, 0~20000)\r\n");
@@ -325,6 +330,41 @@ static void s_exec(char *ln, uint8_t framed)
         int ms = s_atoi(&p);
         Nav_SetSettleMs((uint16_t)ms);
         printf("# settle = %u ms\r\n", (unsigned)Nav_GetSettleMs());
+        break;
+    }
+
+    case 'X':
+    {
+        float g = s_atof(&p);
+        float k = s_atof(&p);
+        float w = s_atof(&p);
+        float cr = s_atof(&p);
+        float gg, kk, ww;
+        if (g <= 0.0f)
+        {
+            /* 0 = 关掉横向回正、越过门限与偏航降速, 完全等价旧行为 */
+            Nav_SetCross(1.0e9f, 0.0f, 1.0e9f);
+        }
+        else
+        {
+            if (k <= 0.0f) k = 0.60f;
+            if (w <= 0.0f) w = 100.0f;
+            Nav_SetCross(g, k, w);
+        }
+        if (cr > 0.0f) Nav_SetCarrot(cr);
+        Nav_GetCross(&gg, &kk, &ww);
+        printf("# cross gate=%.0fmm k=%.2f warn=%.0fmm %s  carrot=%.0fmm\r\n",
+               gg, kk, ww, (gg > 1.0e8f) ? "(OFF)" : "(ON)", Nav_GetCarrot());
+        break;
+    }
+
+
+    case 'I':
+    {
+        Attitude_ForceRecover();
+        printf("# IMU force recover: dead cleared, restart cmd #%lu sent\r\n",
+               (unsigned long)g_imu_restart_cnt);
+        printf("# 若 FDCAN3 确实断帧, 0.5s 后会重新判 DEAD\r\n");
         break;
     }
 

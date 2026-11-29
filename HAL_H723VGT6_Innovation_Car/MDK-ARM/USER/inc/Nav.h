@@ -50,6 +50,9 @@ extern uint8_t g_nav_state;
 extern uint8_t g_nav_wp_total;
 extern uint8_t g_nav_wp_index;
 
+/* 2026-11-29: 纯追踪偏航告警(横向偏差 > NAV_CROSS_WARN_MM 时置 1 并降速) */
+extern uint8_t g_nav_cross_warn;
+
 void    Nav_Init(void);
 void    Nav_Update(void);                    /* 5 ms, 中断里跑 */
 void    Odom_Update(void);                   /* 5 ms, 中断里跑 */
@@ -65,6 +68,11 @@ void    Nav_SetADec(float a);                                     /* 减速度 m/s^
 float   Nav_GetADec(void);
 void     Nav_SetSettleMs(uint16_t ms);                            /* 转向后停稳驻留 ms */
 uint16_t Nav_GetSettleMs(void);
+/* 2026-11-29: 纯追踪横向闭环现场调参, <<X 0>> 可一键关闭回退 */
+void    Nav_SetCross(float gate_mm, float k, float warn_mm);
+void    Nav_GetCross(float *gate_mm, float *k, float *warn_mm);
+void    Nav_SetCarrot(float mm);
+float   Nav_GetCarrot(void);
 uint8_t Nav_PlanToCell(uint8_t row, uint8_t col);
 uint8_t Nav_PlanToMm(float x_mm, float y_mm);
 uint8_t Nav_PlanToZone(uint8_t kind, uint8_t idx);

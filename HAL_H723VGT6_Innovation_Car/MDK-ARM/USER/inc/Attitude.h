@@ -29,7 +29,10 @@ typedef struct
 extern Attitude_t g_att;
 
 /* IMU 健康状态: 1 = 已失效(回帧但数值恒零, 或长时间无回帧), yaw 不可信 */
-extern volatile uint8_t g_imu_dead;
+extern volatile uint8_t  g_imu_dead;
+/* 2026-11-29: 链路断帧期间自动发 Restart_IMU 软复位帧的累计次数, <<i>> 可看 */
+extern volatile uint32_t g_imu_restart_cnt;
+void Attitude_ForceRecover(void);   /* <<I>> 强制恢复: 清标志 + 立即软复位 */
 
 /* 陀螺零偏/刻度: 零偏自动标定, 刻度默认 1.0, 用 <<G scale>> 修正 */
 extern float g_gyro_scale;

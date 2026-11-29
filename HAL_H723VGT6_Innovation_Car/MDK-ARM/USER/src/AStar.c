@@ -53,7 +53,9 @@ const char MAP_DATA[MAP_N][MAP_N + 1] =
     "000000000000000000333333333333000000000000222222"
 };
 
-uint8_t g_map_clear_cells = 4;      /* 默认: 137.5+15 = 152.5mm -> 4 格 */
+uint8_t g_map_clear_cells = 4;      /* 障碍安全余量(格) = 200mm.
+                                       试过 5 格(250mm): 大量路段变不可达(航点 18->29 且出现 (0,0)),
+                                       因为通道宽度不够. 保持 4 格, 靠"功能区也参与膨胀"来防蹭. */
 
 static uint8_t s_kind[MAP_CELLS];
 static uint8_t s_dist[MAP_CELLS];
@@ -68,6 +70,9 @@ static uint16_t s_hn;
 static uint16_t s_q[MAP_CELLS];         /* BFS 队列 */
 
 #define IDX(r, c)   ((r) * MAP_N + (c))
+
+/* 2026-11-29: A* 失败原因分级, 供 Nav.c 打印区分「不可达」与「起终点被膨胀吃掉」 */
+uint8_t g_astar_fail_why = 0;
 
 /**
   * @brief  生成距离场 + 可规划表
@@ -100,7 +105,11 @@ void Map_Init(void)
     {
         for (c = 0; c < MAP_N; c++)
         {
-            if (s_kind[IDX(r, c)] == 1)
+            /* BFS 源: 所有"不可走"的格, 不只是 '1' 障碍.
+               原来只从 '1' 出发 -> '3''4''5'(原料区/加工区/暂存区) 周围没有任何安全余量,
+               车贴着功能区边缘走就会压进区域里(实测踩到放物料区).
+               '0'=空地 '2'=启停区 可走, 其余都当障碍参与膨胀. */
+            if (s_kind[IDX(r, c)] != 0 && s_kind[IDX(r, c)] != 2)
             {
                 s_dist[IDX(r, c)] = 0;
                 s_q[tail++] = (uint16_t)IDX(r, c);
@@ -167,11 +176,23 @@ uint8_t Map_Dist(int r, int c)
     return s_dist[IDX(r, c)];
 }
 
+/* 窄走廊入口: 上下或左右两侧同时被不可规划格夹住。
+   参考实现会把入口前后两格强制保留为航点(narrow_entries),
+   避免视线简化一步跳过窄道、带着横向误差直接切内角。 */
+uint8_t Map_Narrow(int r, int c)
+{
+    uint8_t v, h;
+    if (r < 1 || r >= MAP_N - 1 || c < 1 || c >= MAP_N - 1) return 0;
+    v = (uint8_t)((!Map_Free(r - 1, c)) && (!Map_Free(r + 1, c)));
+    h = (uint8_t)((!Map_Free(r, c - 1)) && (!Map_Free(r, c + 1)));
+    return (uint8_t)(v || h);
+}
+
 /* ---------------- 二叉堆 ---------------- */
 static void s_heap_push(uint16_t f, uint16_t idx)
 {
     uint16_t i;
-    if (s_hn >= (MAP_CELLS * 2)) return;        /* 保护: 堆满就丢弃 */
+    if (s_hn >= (MAP_CELLS * 2)) { g_astar_fail_why = 2; return; }        /* 保护: 堆满就丢弃 */
     i = s_hn++;
     s_hf[i] = f;
     s_hi[i] = idx;
@@ -214,14 +235,13 @@ static uint16_t s_heap_pop(void)
     return top;
 }
 
-/* octile 启发, 放大 10 倍取整: 直走 10, 斜走 14 */
+/* Manhattan heuristic (x10). 2026-11-29: 4-neighbour A* only,
+   so h = 10*(dx+dy) is admissible (every step costs >=10). */
 static uint16_t s_h(int r, int c, int gr, int gc)
 {
     int dx = (r > gr) ? (r - gr) : (gr - r);
     int dy = (c > gc) ? (c - gc) : (gc - c);
-    int mn = (dx < dy) ? dx : dy;
-    int mx = (dx < dy) ? dy : dx;
-    return (uint16_t)(10 * mx + 4 * mn);
+    return (uint16_t)(10 * (dx + dy));
 }
 
 /**
@@ -235,7 +255,8 @@ int AStar_Search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
     uint16_t ng;
     int16_t t;
 
-    if (!Map_Free(sr, sc) || !Map_Free(gr, gc)) return -1;
+    g_astar_fail_why = 0;
+    if (!Map_Free(sr, sc) || !Map_Free(gr, gc)) { g_astar_fail_why = 1; return -1; }
 
     for (i = 0; i < MAP_CELLS; i++)
     {
@@ -259,21 +280,19 @@ int AStar_Search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
         {
             for (dc = -1; dc <= 1; dc++)
             {
+                /* 2026-11-29: 4-neighbour only. No diagonal steps, so the raw
+                   A* path is axis-aligned; no 2..24 deg tilted straight legs. */
+                if (dr != 0 && dc != 0) continue;
                 if (dr == 0 && dc == 0) continue;
                 nr = r + dr;  nc = c + dc;
                 if (!Map_Free(nr, nc)) continue;
-                /* 禁止斜穿角 */
-                if (dr != 0 && dc != 0)
+                /* soft wall penalty: W*max(0, margin-dist), saturates at 0 */
                 {
-                    if (!Map_Free(r + dr, c) || !Map_Free(r, c + dc)) continue;
-                }
-                /* 贴边惩罚: 离障碍 <=5 格的格子每步多花 4 (约 30%~40%).
-                   目的是让路径倾向走通道中线, 拐点自然落在宽敞处,
-                   而不是贴着「dist>=4」这条极限边界切内角. */
-                {
-                    uint16_t step = (uint16_t)((dr != 0 && dc != 0) ? 14 : 10);
-                    if (Map_Dist(nr, nc) <= 5) step = (uint16_t)(step + 4);
-                    ng = (uint16_t)(s_g[cur] + step);
+                    uint16_t step = 10;
+                    uint8_t  d    = Map_Dist(nr, nc);
+                    step = (uint16_t)(step + (uint16_t)(ASTAR_WALL_W *
+                           ((d >= ASTAR_WALL_MARGIN) ? 0 : (ASTAR_WALL_MARGIN - d))));
+                ng = (uint16_t)(s_g[cur] + step);
                 }
                 if (ng < s_g[IDX(nr, nc)])
                 {
@@ -285,7 +304,7 @@ int AStar_Search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
         }
     }
 
-    if (s_g[IDX(gr, gc)] == 0xFFFF) return -1;
+    if (s_g[IDX(gr, gc)] == 0xFFFF) { g_astar_fail_why = 3; return -1; }
 
     /* 回溯 */
     cur = IDX(gr, gc);
@@ -298,7 +317,8 @@ int AStar_Search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
         t = s_par[cur];
         cur = (int)t;
     }
-    if (cur != IDX(sr, sc)) return -1;
+    if (cur != IDX(sr, sc)) { g_astar_fail_why = 4; return -1; }
+    g_astar_fail_why = 0;
 
     /* 反转成 起点->终点 */
     for (i = 0; i < n / 2; i++)

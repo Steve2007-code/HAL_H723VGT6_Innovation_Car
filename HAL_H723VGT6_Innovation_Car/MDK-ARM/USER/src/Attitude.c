@@ -80,6 +80,25 @@ float g_gyro_scale = 0.9975f;   /* 实测: 转 8 次 90 度(720) 偏 1.8 度 -> 718.2/7
 static uint16_t   s_zero_cnt  = 0;   /* 三轴原始值全等于中点的连续次数 */
 static uint16_t   s_norx_cnt  = 0;   /* 角速度帧不更新的连续次数 */
 static uint32_t   s_rx_snap   = 0;
+volatile uint32_t g_imu_restart_cnt = 0;  /* 自动软复位累计次数(诊断用) */
+static uint32_t   s_restart_tick = 0;    /* 上次发软复位的 HAL_GetTick() */
+
+/**
+  * @brief  强制恢复 IMU: 清失效标志与计数, 并立即发一次软复位帧
+  * @note   由 <<I>> 在主循环调用(不在中断里)。若 FDCAN3 确实断了,
+  *         0.5s 后会重新置位 g_imu_dead, 不会让车带着不可信 yaw 跑。
+  */
+void Attitude_ForceRecover(void)
+{
+    s_zero_cnt     = 0;
+    s_norx_cnt     = 0;
+    s_rx_snap      = g_imu_rx_gyro;
+    s_restart_tick = HAL_GetTick();
+    g_imu_dead     = 0;
+    Restart_IMU_Data_Quaternion();
+    g_imu_restart_cnt++;
+}
+
 
 void Attitude_Update(void)
 {
@@ -106,29 +125,54 @@ void Attitude_Update(void)
     g_att.acc[1]   = DM_Motor_IMU_StructData.acc_f_raw[1];
     g_att.acc[2]   = DM_Motor_IMU_StructData.acc_f_raw[2];
 
-    /* ---- IMU 健康检查 ----
-       失效表现(实测): 帧照常回, 但三轴原始值恒为编码中点 0x7FFF,
-       欧拉角也全 0 -- 掉电复位后卡在零输出, 只有断电才能恢复.
-       此时 yaw 永久冻结 -> 航向环永远达不到目标 -> 车会一直原地转. */
+    /* ---- IMU 健康检查 (2026-11-29 修正) ----
+        重大修正: Gyro 三轴原始值 0x7FFF (FF 7F FF 7F FF 7F) 是【双极性
+        编码的中点 = 0】, 车静止时陀螺本来就该输出 0 (见 Attitude_Calibrate
+        注释: 静止零偏应在 0.005 以内)。达妙 IMU 上电也会把加速度/欧拉归零。
+        原实现把「连续 1s 三轴恒 0x7FFF」当成 IMU 卡死, 于是车只要静止
+        1 秒就置 g_imu_dead=1, 且「一旦置位不再自动清除」-> 永久锁死,
+        表现为 IMU 一切正常却报 IMU DEAD, 断电重启也一样(重启后仍静止)。
+        现在只保留能可靠判定的故障: 【FDCAN3 完全收不到角速度帧】。
+        数据卡零与静止零值在数值上不可区分, 不在静止时判失效;
+        真卡死时车一动 yaw 不跟随, 由航向环超时/打滑保护兜底。
+        另外: 一旦重新收到帧就自愈清零, 不再需要断电; 断帧期间每 2s
+        发一次驱动自带的 Restart_IMU(0x00) 软复位帧尝试救活。
+        本函数在 5ms 中断里, 一律不 printf, 诊断交给 <<i>>。 */
     {
         const uint8_t *g = DM_Motor_IMU_StructData.Gyro_raw;
+        uint8_t fresh = (uint8_t)(g_imu_rx_gyro != s_rx_snap);
+
+        /* zero_cnt 仅作诊断: 连续多少拍三轴是编码中点(静止零值, 不是故障) */
         if (g[2] == 0xFF && g[3] == 0x7F && g[4] == 0xFF &&
             g[5] == 0x7F && g[6] == 0xFF && g[7] == 0x7F)
             s_zero_cnt++;
         else
             s_zero_cnt = 0;
 
-        if (g_imu_rx_gyro == s_rx_snap)
-            s_norx_cnt++;
+        if (!fresh) s_norx_cnt++;
         else
         {
             s_norx_cnt = 0;
             s_rx_snap  = g_imu_rx_gyro;
         }
 
-        /* 1s 恒零 或 0.5s 无新帧 -> 判失效 (一旦置位不再自动清除, 需重启) */
-        if (s_zero_cnt > 200u || s_norx_cnt > 100u)
+        /* 0.5s 完全没有新角速度帧 -> 链路故障; 有新帧立即自愈 */
+        if (s_norx_cnt > 100u)
             g_imu_dead = 1;
+        else
+            g_imu_dead = 0;
+
+        if (g_imu_dead)
+        {
+            uint32_t now = HAL_GetTick();
+            if ((uint32_t)(now - s_restart_tick) >= 2000u)
+            {
+                s_restart_tick = now;
+                Restart_IMU_Data_Quaternion();
+                g_imu_restart_cnt++;
+            }
+        }
+        else s_restart_tick = HAL_GetTick();
     }
 
     /* ---- 角速度低通 ---- */
@@ -188,4 +232,7 @@ void Attitude_PrintDiag(void)
     printf("# fdcan3 PSR=0x%08lX ECR=0x%08lX\r\n",
            (unsigned long)DM_Motor_IMU_StructData.hcan->Instance->PSR,
            (unsigned long)DM_Motor_IMU_StructData.hcan->Instance->ECR);
+    printf("# imu_dead=%d  zero_cnt(静止零值,非故障)=%u  norx_cnt=%u  restart=%lu\r\n",
+           (int)g_imu_dead, (unsigned)s_zero_cnt, (unsigned)s_norx_cnt,
+           (unsigned long)g_imu_restart_cnt);
 }

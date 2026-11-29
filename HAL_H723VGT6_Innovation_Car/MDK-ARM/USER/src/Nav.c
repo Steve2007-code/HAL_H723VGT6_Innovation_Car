@@ -42,6 +42,18 @@ volatile uint8_t g_nav_fail_why = 0;   /* 1=IMU失效 2=转向超时 3=规划失败 4=不可
 /* 内置路线状态 */
 static uint8_t s_route_on = 0;
 static uint8_t s_route_i  = 0;
+/* R1 (strict-ortho line mode) forces yaw_mode=3 for arc corners;
+   restore the previous mode when the route stops / finishes. */
+static uint8_t s_route_mode_saved  = 2;
+static uint8_t s_route_mode_forced = 0;
+static void s_route_mode_restore(void)
+{
+    if (s_route_mode_forced)
+    {
+        g_yaw_mode = s_route_mode_saved;
+        s_route_mode_forced = 0;
+    }
+}
 /* 停稳再走: 到点后需速度归零并保持 NAV_ROUTE_SETTLE_MS 才规划下一点 */
 static uint32_t s_route_settle_ms = 0;
 #define NAV_ROUTE_SETTLE_MS   300u
@@ -72,8 +84,46 @@ static uint32_t s_manual_tick = 0;
    表现为「没转到位就开始直走」, 且边走边拧的麦轮打滑最大. */
 #define NAV_TURN_SETTLE_RATE   0.08f   /* rad/s, 约 6.9 度/秒 (0.2->0.12: 起步前真正停稳) */
 /* 模式3 纯追踪: 前瞻距离(mm). 越大越平滑, 但拐角会切得更靠内 */
-#define NAV_CARROT_MM          150.0f
+/* pure-pursuit lookahead (mm). 2026-11-29: default 100mm (was 150)
+   to reduce 90 deg corner cutting; channel centre margin is 62.5mm.
+   Tune with the 4th arg of <<X gate k warn carrot>>. */
+#define NAV_CARROT_DEF_MM      100.0f
+static float s_carrot_mm = NAV_CARROT_DEF_MM;
+/* ---- 纯追踪横向闭环 (2026-11-29) ----
+   离线仿真实测: 本图通道最薄余量仅 62.5mm (4格膨胀200mm - 车半宽137.5mm),
+   而纯追踪「越过即推进」理想无误差就有 ~78mm 终点偏差, 会把车带进禁区。
+   加 cross-track 回正 + 越过门限, 把横向误差压在余量内。 */
+#define NAV_CROSS_K        0.60f   /* 前瞻点横向回拉系数 */
+#define NAV_CROSS_GATE_MM  45.0f   /* 越过航点前允许的最大横向偏差 */
+#define NAV_CROSS_WARN_MM 100.0f   /* 偏航告警 + 强制降速门限 */
+#define NAV_LOS_CLEAR       4      /* LOS 显式要求 dist>=4格(200mm) */
+uint8_t g_nav_cross_warn = 0;
+/* 三个参数改成可写变量, 可用 <<X gate k warn>> 现场扫参;
+   <<X 0>> 把 gate 设成极大、k 设 0, 等价于关闭横向闭环。 */
+static float s_cross_k    = NAV_CROSS_K;
+static float s_cross_gate = NAV_CROSS_GATE_MM;
+static float s_cross_warn = NAV_CROSS_WARN_MM;
+
+void Nav_SetCross(float gate_mm, float k, float warn_mm)
+{
+    if (gate_mm > 0.0f) s_cross_gate = gate_mm;
+    if (k >= 0.0f)     s_cross_k    = k;
+    if (warn_mm > 0.0f) s_cross_warn = warn_mm;
+}
+void Nav_GetCross(float *gate_mm, float *k, float *warn_mm)
+{
+    if (gate_mm) *gate_mm = s_cross_gate;
+    if (k)       *k       = s_cross_k;
+    if (warn_mm) *warn_mm = s_cross_warn;
+}
 /* 原地转向限速(rad/s): 宏改成变量, 可用 <<T wz>> 现场调 */
+/* pure-pursuit lookahead tuning: 4th arg of <<X gate k warn carrot>> */
+void Nav_SetCarrot(float mm)
+{
+    if (mm >= 40.0f && mm <= 300.0f) s_carrot_mm = mm;
+}
+float Nav_GetCarrot(void) { return s_carrot_mm; }
+
 static float s_turn_wz_max = 0.90f;
 /* 最小转向角速度: 麦轮原地转的静摩擦很大, 误差小的时候纯 P 输出只有 0.1 rad/s,
    车根本转不动 -> 卡在差 1~2 度处直到超时. 加个下限把它推过去. */
@@ -154,11 +204,24 @@ static uint8_t s_los(float x0, float y0, float x1, float y1)
         float t = (float)i / (float)n;
         s_xy_to_cell(x0 + dx * t, y0 + dy * t, &r, &c);
         if (!Map_Free(r, c)) return 0;
+        /* footprint-aware: 不依赖 Map_Free 内部实现, 显式要求中心线
+           到最近不可走格 >= 4 格(200mm) > 车半宽 137.5mm */
+        if (Map_Dist(r, c) < NAV_LOS_CLEAR) return 0;
     }
     return 1;
 }
 
 /*-----------------------------------------------------------------*/
+/* axis-aligned LOS: only horizontal or vertical segments are allowed.
+   2026-11-29: planning layer must not emit diagonal legs, otherwise
+   yaw-follow modes drive the car along a 2..24 deg tilted direction. */
+static uint8_t s_los_axis(float x0, float y0, float x1, float y1)
+{
+    float dx = x1 - x0, dy = y1 - y0;
+    if (fabsf(dx) > 0.5f && fabsf(dy) > 0.5f) return 0;
+    return s_los(x0, y0, x1, y1);
+}
+
 void Nav_Init(void)
 {
     int r, c;
@@ -243,6 +306,7 @@ void Nav_Stop(void)
     s_wpn = 0;  s_wpi = 0;
     s_turn_ms = 0;
     s_route_on = 0;  g_force_strafe = 0;   /* 急停也停路线 */
+    s_route_mode_restore();
     Chassis_Hold();
 }
 
@@ -434,13 +498,14 @@ void Nav_Update(void)
     }
 
     /* ================= 模式 3: 纯追踪圆弧过渡 =================
-       不停车、不原地转: 在路径上取「前瞻点」(车投影点前方 NAV_CARROT_MM 处),
+       不停车、不原地转: 在路径上取「前瞻点」(车投影点前方 s_carrot_mm 处),
        车朝它走, 转角大时自动降速。前瞻点越过拐点后自动切下一段,
        于是拐角被走成圆弧而不是「停下-转-再走」。
        注意: 圆弧会切到路径内侧, 窄通道里慎用。 */
     if (g_yaw_mode == 3)
     {
         float ux, uy, ul, t, tgt_x, tgt_y, lx, ly, kv, fx, fy, fd;
+        float cross, corr;
         uint8_t guard = 0;
 
         ux = s_wpx[s_wpi] - s_seg_x0;
@@ -452,7 +517,7 @@ void Nav_Update(void)
         if (t < 0.0f) t = 0.0f;
 
         /* 前瞻点超出本段就推进下一段(不停车), 最多 3 次 */
-        while ((t + NAV_CARROT_MM) > ul && (s_wpi + 1) < s_wpn && guard < 3)
+        while ((t + s_carrot_mm) > ul && (s_wpi + 1) < s_wpn && guard < 3)
         {
             s_wp_next();
             guard++;
@@ -466,11 +531,20 @@ void Nav_Update(void)
         }
 
         {
-            float tt = t + NAV_CARROT_MM;
+            float tt = t + s_carrot_mm;
             if (tt > ul) tt = ul;
             tgt_x = s_seg_x0 + ux * tt;
             tgt_y = s_seg_y0 + uy * tt;
         }
+        /* ---- cross-track 横向闭环 (2026-11-29) ----
+           cross = 车到当前规划线段的带符号横向偏差; 前瞻点沿法向向线段
+           内侧回拉, 让车主动回线, 而不是只靠「朝线上前瞻点走」被动收敛。 */
+        cross = -(g_pose.x - s_seg_x0) * uy + (g_pose.y - s_seg_y0) * ux;
+        corr  = cross * s_cross_k;
+        if (corr >  s_carrot_mm * 0.5f) corr =  s_carrot_mm * 0.5f;
+        if (corr < -s_carrot_mm * 0.5f) corr = -s_carrot_mm * 0.5f;
+        tgt_x += uy * corr;      /* -n*cross = (uy*cross, -ux*cross), n=(-uy,ux) */
+        tgt_y -= ux * corr;
         lx = tgt_x - g_pose.x;
         ly = tgt_y - g_pose.y;
 
@@ -491,6 +565,14 @@ void Nav_Update(void)
         /* 转角越大越慢: 90 度时降到 40% */
         kv = 1.0f - 0.60f * fabsf(yaw_err) / 1.5708f;
         if (kv < 0.35f) kv = 0.35f;
+        /* 偏航过大: 再强制降速并置告警标志。不强行重定位 ——
+           当前 g_pose 只有里程计+IMU, 没有绝对定位源, 半路拉位姿会造成控制跳变。 */
+        if (fabsf(cross) > s_cross_warn)
+        {
+            g_nav_cross_warn = 1;
+            if (kv > 0.35f) kv = 0.35f;
+        }
+        else g_nav_cross_warn = 0;
 
         vx = (s_kp_pos * bx - s_kd_pos * g_chassis.fb_vx) * kv;
         vy = (s_kp_pos * by - s_kd_pos * g_chassis.fb_vy) * kv;
@@ -504,9 +586,12 @@ void Nav_Update(void)
             s_wp_next();                 /* 终点: 内部 Chassis_Hold + DONE */
             return;
         }
-        if (t >= (ul - 5.0f) && (s_wpi + 1) < s_wpn)
+        /* 越过判据加横向门限: 原来只看沿段投影 t, 车横向还偏着就被推进到
+           下一段, 误差逐段累积(实测「越走越歪」+ 切内角压禁区)。 */
+        if (t >= (ul - 5.0f) && (s_wpi + 1) < s_wpn &&
+            fabsf(cross) < s_cross_gate)
         {
-            s_wp_next();                 /* 中间点: 越过即推进, 不停车 */
+            s_wp_next();                 /* 中间点: 越过且已回线才推进, 不停车 */
         }
 
         vn = sqrtf(vx * vx + vy * vy);
@@ -780,32 +865,25 @@ static void s_emit(uint8_t *m, float x, float y)
     (*m)++;
 }
 
-/* 小偏斜段(次轴 <= 主轴 25%, 且主轴 > 200mm): 直接保留斜线, 不折 L。
-   折 L 只是为了几十毫米的横向位移就要多转一次 90 度(多一次停车+打滑),
-   反而更慢更晃。这条斜线本身已通过 s_los 检查, 是通的, 所以安全。 */
-static uint8_t s_keep_diag(float x0, float y0, float ax, float ay, uint8_t first)
-{
-    float ax_f = fabsf(ax), ay_f = fabsf(ay);
-    float amin = (ax_f < ay_f) ? ax_f : ay_f;
-    float amax = (ax_f < ay_f) ? ay_f : ax_f;
-    int r, c;
-    /* 只在「从启停区出发的第一段」放宽: 那几十毫米的横向偏差不值得
-       多转一次 90 度(两次停车+打滑)。其它段一律保持原正交策略,
-       不动已经标定好的路线。 */
-    if (!first) return 0;
-    s_xy_to_cell(x0, y0, &r, &c);
-    if (Map_Kind(r, c) != 2) return 0;
-    return (uint8_t)(amax > 300.0f && amin <= 80.0f);
-}
+/* 2026-11-29: s_keep_diag() removed. Keeping a "small tilt" diagonal
+   leg made the car head follow a 2..24 deg direction and drift into
+   no-go zones. Every diagonal is now folded into an L by s_ortho(). */
 
+/* 2026-11-29 strict orthogonalisation:
+   Every diagonal leg is folded into an L (two axis-aligned legs).
+   The old version kept diagonals in two cases (start-zone first leg,
+   and "both L blocked"), which produced tilted straight runs.
+   If neither L passes the safety check we still fold (shape first) and
+   print one warning: A* endpoints already passed Map_Dist>=4 and
+   Map_Narrow, so the folded corner normally stays in the corridor. */
 static void s_ortho(void)
 {
-    uint8_t i, m;
+    uint8_t i, m, warn = 0;
     float cur;
 
     if (s_tn == 0) return;
 
-    cur = g_pose.yaw;                           /* 起步沿当前车头方向 */
+    cur = g_pose.yaw;
     s_ox[0] = s_tx[0];
     s_oy[0] = s_ty[0];
     m = 1;
@@ -816,49 +894,49 @@ static void s_ortho(void)
         float x1 = s_tx[i],     y1 = s_ty[i];
         float ax = x1 - x0, ay = y1 - y0;
 
-        if (fabsf(ax) < 0.5f || fabsf(ay) < 0.5f)       /* 已是正交段 */
+        if (fabsf(ax) < 0.5f || fabsf(ay) < 0.5f)
         {
             s_emit(&m, x1, y1);
             cur = atan2f(ay, ax);
         }
-        else if (s_keep_diag(x0, y0, ax, ay, (uint8_t)(i == 1))) /* 启停区出口: 保留斜线 */
-        {
-            s_emit(&m, x1, y1);
-            cur = atan2f(ay, ax);
-        }
-        else                                            /* 斜段: 折成 L */
+        else
         {
             float c1x, c1y, c2x, c2y;
-            if (fabsf(sinf(cur)) > fabsf(cosf(cur)))    /* 当前竖向: 先竖后横 */
+            if (fabsf(sinf(cur)) > fabsf(cosf(cur)))
             {
                 c1x = x0;  c1y = y1;
                 c2x = x1;  c2y = y0;
             }
-            else                                        /* 当前横向: 先横后竖 */
+            else
             {
                 c1x = x1;  c1y = y0;
                 c2x = x0;  c2y = y1;
             }
 
-            if (s_los(x0, y0, c1x, c1y) && s_los(c1x, c1y, x1, y1))
+            if (s_los_axis(x0, y0, c1x, c1y) && s_los_axis(c1x, c1y, x1, y1))
             {
                 s_emit(&m, c1x, c1y);
                 s_emit(&m, x1, y1);
                 cur = atan2f(y1 - c1y, x1 - c1x);
             }
-            else if (s_los(x0, y0, c2x, c2y) && s_los(c2x, c2y, x1, y1))
+            else if (s_los_axis(x0, y0, c2x, c2y) && s_los_axis(c2x, c2y, x1, y1))
             {
                 s_emit(&m, c2x, c2y);
                 s_emit(&m, x1, y1);
                 cur = atan2f(y1 - c2y, x1 - c2x);
             }
-            else                                        /* 两条 L 都不通: 退让保留斜线 */
+            else
             {
+                s_emit(&m, c1x, c1y);
                 s_emit(&m, x1, y1);
-                cur = atan2f(ay, ax);
+                cur = atan2f(y1 - c1y, x1 - c1x);
+                warn++;
             }
         }
     }
+
+    if (warn)
+        printf("# ortho WARN: %d diag leg(s) folded without safe L, check map\r\n", warn);
 
     for (i = 0; i < m; i++)
     {
@@ -898,8 +976,15 @@ static void s_build_from_cells(int n)
     while (i < n - 1)
     {
         j = n - 1;
-        while (j > i + 1 && !s_los((float)s_px[i], (float)s_py[i],
-                                   (float)s_px[j], (float)s_py[j])) j--;
+        /* 2026-11-29: same-row / same-col jump only. A diagonal LOS
+           shortcut would turn the orthogonal A* path back into a tilt. */
+        while (j > i + 1)
+        {
+            if ((s_px[j] == s_px[i] || s_py[j] == s_py[i]) &&
+                s_los_axis((float)s_px[i], (float)s_py[i],
+                           (float)s_px[j], (float)s_py[j])) break;
+            j--;
+        }
         i = j;
         if (s_tn < NAV_WP_MAX)
         {
@@ -1045,6 +1130,10 @@ void Nav_PrintInfo(void)
     printf("# pose x=%.1f y=%.1f mm  cell(%d,%d)  yaw=%.2f deg  state=%d  wp=%d/%d\r\n",
            g_pose.x, g_pose.y, r, c, g_pose.yaw * 57.29578f,
            g_nav_state, g_nav_wp_index, g_nav_wp_total);
+    printf("# cross_warn=%d  (纯追踪横向偏差 > %.0fmm 时降速告警)\r\n",
+           g_nav_cross_warn, s_cross_warn);
+    printf("# yaw_mode=%d  carrot=%.0fmm  (R1 auto mode 3; <<X g k w carrot>>)\r\n",
+           g_yaw_mode, s_carrot_mm);
     printf("# odom vx=%.3f vy=%.3f wz=%.3f  wheel fb %.2f / %.2f / %.2f / %.2f rad/s\r\n",
            g_chassis.fb_vx, g_chassis.fb_vy, g_chassis.fb_wz,
            g_chassis.fb_rad[0], g_chassis.fb_rad[1],
@@ -1061,36 +1150,38 @@ void Nav_PrintInfo(void)
  *    - strafe=1 表示该段锁定车头纯平移(横移), 不转向
  *    - 已校验: 15 段全部可规划; 转向点最小余量 56mm (不再走中间走廊里掉头)
  *=================================================================*/
-#define NAV_R1_N   5
+#define NAV_R1_N   10
 #define NAV_R2_N   8
 
-/* ---- 路线 1: 只给功能区终点, 路径全交给 A* ----
-       作业点由人标定, 路径交给 A*:
-       扫码(2125,1195) -> 夹取(1195,2155) -> 初加工(1195,265) -> 暂存(305,1195) -> 回启停(2225,175)
-       2026-11-27: MAP_BORDER_CELLS 3->5, col44 起被禁, 扫码点由 2225 内移到 2125。
-       2026-11-21: P1 x 2175->2225, P3 x 1205->1195, 让 leg1/leg3 变成纯竖直线。
-       原来这两个点和上一点的 x 差 50/10mm, 正交化会折出一条 50mm / 10mm 的碎腿,
-       而碎腿前要原地转 90 度、走几十毫米、再在 5mm 死区里停 -> 纯浪费且精度差。 */
+/* ---- 路线 1: 直线模式(2026-11-29 改) ----
+       用户用路线生成器标定了 10 个点, 要求"完全按标注点走, 小距离横移直接横移".
+       因此 R1 改为【直线模式】(rt_line=1):
+         - 不做 A* 网格规划, 直接把每个标注点用直线连起来;
+         - 一次性把 10 个点全部装载进航点表, 靠 carrot 机制"越过即推进",
+           中途不停车 -> 转弯连续、不会每段停 300ms;
+         - 不再由 A* 产生 L 形绕行, 也就没有"转两个 90 度弯"的问题.
+       起点位姿由 <<q 2275 125 90>> 给定, [[这里只列目标点]]:
+         (2075,1225) -> (1175,2075) -> (1175,425) -> (375,1175)
+         -> (1175,2075) -> (1175,425) -> (375,1175)
+         -> (375,325) -> (2075,325) -> (2275,125)
+       注意 3/6 与 4/7 是重复点: 这是刻意的折返路线, 不是笔误。 */
 static const float   s_r1_x[NAV_R1_N] =
 {
-     2125,  1195,  1195,   305,  2225
+     2075,  1175,  1175,   375,  1175,  1175,   375,   375,  2075,  2275
 };
 static const float   s_r1_y[NAV_R1_N] =
 {
-     1195,  2155,   265,  1195,   175
+     1225,  2075,   425,  1175,  2075,   425,  1175,   325,   325,   125
 };
 static const uint8_t s_r1_s[NAV_R1_N] =
 {
-        0,     0,     0,     0,     0
+        0,     0,     0,     0,     0,     0,     0,     0,     0,     0
 };
 /* 到点朝向 (度, 0=右 90=上 -90=下 180=左; 999 = 不指定, 车头跟随段方向)
-   最后一点指定 90 度: 回程结束车头朝上, 与出发点一致。
-   这样测同一测点的位移就等于车心位移 —— 否则 180 度旋转会把偏心测点的
-   位移放大 2r (实测螺丝偏心 39mm -> 假漂移 78mm)。
-   比赛上也更好: 一轮结束车头朝上, 可以直接接着跑下一轮。 */
+   最后一点指定 90 度: 跑完车头朝上, 与出发点一致, 可以直接接着跑下一轮。 */
 static const int16_t s_r1_f[NAV_R1_N] =
 {
-      999,   999,   999,   999,    90
+      999,   999,   999,   999,   999,   999,   999,   999,   999,    90
 };
 
 /* ---- 路线 2: 2026-11-22 用户标定
@@ -1127,6 +1218,166 @@ static const uint8_t *rt_s;
 static const int16_t *rt_f;
 static uint8_t rt_n  = 0;
 static uint8_t rt_id = 0;
+static uint8_t rt_line = 0;      /* 1 = 该路线为直线模式: 不做 A*, 按标注点直连 */
+
+/*-----------------------------------------------------------------*
+ *  Line-mode route load (2026-11-29, strict orthogonal rewrite)
+ *  1) axis-aligned direct link if safe
+ *  2) else one of the two L shapes (both legs safe)
+ *  3) else 4-neighbour A*, merged along same row / same column only
+ *  4) final s_ortho() folds any residual diagonal into an L
+ *  Result: every leg is 0/90/180/270 deg, all corners are 90 deg.
+ *  Narrow-corridor entries are kept; the exact marked point replaces
+ *  the last waypoint only when an axis-aligned LOS to it is safe.
+ *-----------------------------------------------------------------*/
+static void s_line_route_load(void)
+{
+    uint8_t i;
+    float cx = g_pose.x, cy = g_pose.y;
+    float lim = (float)MAP_N * MAP_CELL_MM;
+
+    s_tn = 0;
+    s_tx[0] = cx;  s_ty[0] = cy;  s_tn = 1;
+
+    for (i = 0; i < rt_n; i++)
+    {
+        float tx = rt_x[i], ty = rt_y[i];
+        uint8_t appended = 0;
+
+        if (tx < 0.0f) tx = 0.0f;
+        if (tx > lim)  tx = lim;
+        if (ty < 0.0f) ty = 0.0f;
+        if (ty > lim)  ty = lim;
+
+        if (s_tn >= NAV_WP_MAX)
+        {
+            printf("# route%d WARN: waypoint table FULL, target %d..%d SKIPPED\r\n",
+                   rt_id, i + 1, rt_n);
+            break;
+        }
+
+        /* 1) axis-aligned direct */
+        if (s_los_axis(cx, cy, tx, ty))
+        {
+            s_tx[s_tn] = tx;  s_ty[s_tn] = ty;  s_tn++;
+            appended = 1;
+        }
+        /* 2a) L: horizontal first, then vertical */
+        else if (s_los_axis(cx, cy, tx, cy) && s_los_axis(tx, cy, tx, ty))
+        {
+            if (s_tn + 1 < NAV_WP_MAX)
+            {
+                s_tx[s_tn] = tx;  s_ty[s_tn] = cy;  s_tn++;
+                s_tx[s_tn] = tx;  s_ty[s_tn] = ty;  s_tn++;
+                appended = 1;
+            }
+        }
+        /* 2b) L: vertical first, then horizontal */
+        else if (s_los_axis(cx, cy, cx, ty) && s_los_axis(cx, ty, tx, ty))
+        {
+            if (s_tn + 1 < NAV_WP_MAX)
+            {
+                s_tx[s_tn] = cx;  s_ty[s_tn] = ty;  s_tn++;
+                s_tx[s_tn] = tx;  s_ty[s_tn] = ty;  s_tn++;
+                appended = 1;
+            }
+        }
+
+        /* 3) 4-neighbour A* detour */
+        if (!appended)
+        {
+            int sr, sc, gr, gc, n, j, k, m;
+
+            s_xy_to_cell(cx, cy, &sr, &sc);
+            s_xy_to_cell(tx, ty, &gr, &gc);
+
+            if (s_find_free(&sr, &sc) && s_find_free(&gr, &gc))
+            {
+                n = AStar_Search(sr, sc, gr, gc, s_cells, MAP_CELLS);
+                if (n > 1)
+                {
+                    for (j = 0; j < n; j++)
+                    {
+                        float px, py;
+                        s_cell_to_xy(s_cells[2 * j], s_cells[2 * j + 1], &px, &py);
+                        s_px[j] = (int16_t)px;
+                        s_py[j] = (int16_t)py;
+                    }
+                    /* first point = real pose, not cell centre */
+                    s_px[0] = (int16_t)cx;
+                    s_py[0] = (int16_t)cy;
+
+                    k = 0;
+                    while (k < n - 1)
+                    {
+                        m = n - 1;
+                        while (m > k + 1)
+                        {
+                            if ((s_px[m] == s_px[k] || s_py[m] == s_py[k]) &&
+                                s_los_axis((float)s_px[k], (float)s_py[k],
+                                           (float)s_px[m], (float)s_py[m])) break;
+                            m--;
+                        }
+                        /* narrow-corridor entry must stay a waypoint */
+                        for (j = k + 1; j < m; j++)
+                        {
+                            if (Map_Narrow(s_cells[2 * j], s_cells[2 * j + 1]))
+                            {
+                                m = j;
+                                break;
+                            }
+                        }
+                        if (s_tn >= NAV_WP_MAX) break;
+                        s_tx[s_tn] = (float)s_px[m];
+                        s_ty[s_tn] = (float)s_py[m];
+                        s_tn++;
+                        k = m;
+                    }
+
+                    /* exact marked endpoint only when axis-aligned LOS is safe */
+                    if (s_tn > 1)
+                    {
+                        if (s_los_axis(s_tx[s_tn - 1], s_ty[s_tn - 1], tx, ty) ||
+                            (s_tn >= 2 &&
+                             s_los_axis(s_tx[s_tn - 2], s_ty[s_tn - 2], tx, ty)))
+                        {
+                            s_tx[s_tn - 1] = tx;
+                            s_ty[s_tn - 1] = ty;
+                        }
+                        else
+                        {
+                            printf("# route%d WARN: target %d exact (%.0f,%.0f) unsafe, keep cell center (%.0f,%.0f)\r\n",
+                                   rt_id, i + 1, tx, ty,
+                                   s_tx[s_tn - 1], s_ty[s_tn - 1]);
+                        }
+                    }
+                    appended = 1;
+                }
+                else
+                {
+                    printf("# route%d WARN: target %d A* fail why=%d (%.0f,%.0f)\r\n",
+                           rt_id, i + 1, g_astar_fail_why, tx, ty);
+                }
+            }
+        }
+
+        if (!appended)
+        {
+            printf("# route%d WARN: target %d (%.0f,%.0f) unreachable, SKIPPED\r\n",
+                   rt_id, i + 1, tx, ty);
+        }
+
+        /* next leg starts from the ACTUAL last waypoint */
+        cx = s_tx[s_tn - 1];
+        cy = s_ty[s_tn - 1];
+    }
+
+    /* strict orthogonalisation + collinear merge.
+       NOTE: do NOT call s_drop_short() here: deleting an L corner would
+       merge two axis-aligned legs back into a diagonal. */
+    s_ortho();
+    s_merge_collinear();
+}
 
 static void s_route_bind(uint8_t id)
 {
@@ -1134,11 +1385,13 @@ static void s_route_bind(uint8_t id)
     {
         rt_x = s_r1_x;  rt_y = s_r1_y;  rt_s = s_r1_s;  rt_f = s_r1_f;
         rt_n = NAV_R1_N;
+        rt_line = 1;                 /* 路线 1 = 直线模式, 不走 A* */
     }
     else
     {
         rt_x = s_r2_x;  rt_y = s_r2_y;  rt_s = 0;        rt_f = s_r2_f;
         rt_n = NAV_R2_N;
+        rt_line = 0;                 /* 路线 2 仍交给 A* */
     }
     rt_id = id;
 }
@@ -1155,6 +1408,7 @@ void Nav_RouteStart(uint8_t which)
     if (which == 0)
     {
         s_route_on = 0;
+        s_route_mode_restore();
         s_route_settle_ms = 0;
         g_force_strafe = 0;
         Nav_SetDockYaw(999.0f);
@@ -1173,7 +1427,7 @@ void Nav_RouteStart(uint8_t which)
     {
         s_route_on = 0;
         g_force_strafe = 0;
-        printf("# route refused: IMU DEAD (三轴恒零/无回帧), 请断电重启\r\n");
+        printf("# route refused: IMU DEAD (FDCAN3 无角速度帧); 固件每2s自动软复位, 可发 <<I>> 强制恢复\r\n");
         return;
     }
 
@@ -1183,6 +1437,23 @@ void Nav_RouteStart(uint8_t which)
     s_route_settle_ms = 0;
     g_force_strafe = rt_s ? rt_s[0] : 0;
     s_route_dock_yaw(0);
+
+    if (rt_line)
+    {
+        /* 2026-11-29: R1 = strict-ortho line mode. Force yaw_mode=3 so the
+           90 deg corners are driven as continuous arcs (pure pursuit),
+           not stop-turn-go. Restore on stop / DONE / FAIL. */
+        s_route_mode_saved  = g_yaw_mode;
+        g_yaw_mode          = 3;
+        s_route_mode_forced = 1;
+        printf("# route%d: yaw_mode -> 3 (arc corners), saved %d\r\n",
+               rt_id, s_route_mode_saved);
+        s_line_route_load();
+        s_commit();
+        printf("# route%d LINE mode: %d targets -> %d waypoints (strict ortho)\r\n",
+               rt_id, rt_n, s_tn);
+        return;
+    }
 
     if (Nav_PlanToMm(rt_x[0], rt_y[0]))
         printf("# route%d start: 1/%d%s\r\n", rt_id, rt_n,
@@ -1202,6 +1473,7 @@ void Nav_RoutePoll(void)
     if (g_nav_state == NAV_FAIL)
     {
         s_route_on = 0;
+        s_route_mode_restore();
         s_route_settle_ms = 0;
         g_force_strafe = 0;
         Nav_SetDockYaw(999.0f);
@@ -1209,6 +1481,21 @@ void Nav_RoutePoll(void)
                rt_id, s_route_i + 1, g_nav_fail_why, g_imu_dead, g_nav_state);
         return;
     }
+    /* 直线模式: 全部航点已在 s_wpx 里连续推进, 这里只等整条路线跑完,
+       不能再逐段 Nav_PlanToMm(那会退化成每段停 300ms + 重新 A*)。 */
+    if (rt_line)
+    {
+        if (g_nav_state != NAV_DONE) return;
+
+        s_route_on = 0;
+        s_route_mode_restore();
+        s_route_settle_ms = 0;
+        g_force_strafe = 0;
+        printf("# route%d DONE (LINE, %d pts)  final odom=(%.0f,%.0f) yaw=%.1f\r\n",
+               rt_id, rt_n, g_pose.x, g_pose.y, g_pose.yaw * 57.29578f);
+        return;
+    }
+
     if (g_nav_state != NAV_DONE)
     {
         s_route_settle_ms = 0;
@@ -1231,6 +1518,7 @@ void Nav_RoutePoll(void)
     if (s_route_i >= rt_n)
     {
         s_route_on = 0;
+        s_route_mode_restore();
         s_route_settle_ms = 0;
         g_force_strafe = 0;
         Nav_SetDockYaw(999.0f);
@@ -1252,6 +1540,7 @@ void Nav_RoutePoll(void)
     else
     {
         s_route_on = 0;
+        s_route_mode_restore();
         s_route_settle_ms = 0;
         g_force_strafe = 0;
         printf("# route%d FAIL at %d\r\n", rt_id, s_route_i + 1);

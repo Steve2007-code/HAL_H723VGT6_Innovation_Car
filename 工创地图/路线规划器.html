@@ -154,6 +154,14 @@
       <div class="tip" id="bordTip" style="margin-top:4px">
         离场地边不足这么多格的格子不允许规划（防止车体探出场地）。改了必须同步固件 <kbd>MAP_BORDER_CELLS</kbd>。
       </div>
+      <div class="tip" style="margin-top:5px">
+        A* 与固件一致：硬底线 <b>CLEAR=4</b> 格不变（实测 5 格会封死通道）；
+        另加<b>软性离墙代价</b> margin=6 格 / 权重 2，只在 clearance&lt;margin 时罚，
+        把路径拉向通道中线而不封死窄路。改了需同步 AStar.h 的 
+        <kbd>ASTAR_WALL_MARGIN</kbd> / <kbd>ASTAR_WALL_W</kbd>。
+              <br>2026-11-29 起 A* 改为 <b>4 邻域</b>：路径强制横平竖直，拐角全是 90°，
+        实车用 <b>yaw_mode=3</b> 圆弧过渡；固件 <b>s_ortho()</b> 会把残留斜段折成 L。
+</div>
     </div>
 
     <!-- ============ 统计 ============ -->
@@ -296,19 +304,28 @@ const MAP_DEFAULT = [
 
 const N = 48, SUB = 5, N2 = N * SUB;   /* 48×48 大格 / 240×240 厘米格 */
 const MAP_MM = 2400, CELL = 50;
-let   BORDER = 5;        /* 与固件 MAP_BORDER_CELLS 一致，可在界面里改 */
-const CLEAR  = 4;        /* 与 g_map_clear_cells 一致 */
-const EDGE_PENALTY_CELL = 5;   /* 与 AStar.c 里 dist<=5 加罚一致 */
+let   BORDER = 5;          /* 与固件 MAP_BORDER_CELLS 一致，可在界面里改 */
+const CLEAR  = 4;          /* 硬底线，与 g_map_clear_cells 一致
+                              (离线实测: 提到 5 格会封死通道, 10 点里 5 个 A* 失败) */
+/* 2026-11-29 与固件 AStar.h 一一对应：软性离墙代价, dist>=margin 处饱和为 0 */
+const WALL_MARGIN = 6;    /* = ASTAR_WALL_MARGIN (300mm) */
+const WALL_W      = 2;    /* = ASTAR_WALL_W */
+/* 2026-11-29 与固件 AStar.c 同步：A* 只用 4 邻域，输出路径强制横平竖直，
+   所有拐角都是 90 度；实车用 yaw_mode=3 纯追踪把拐角走成圆弧。 */
 
 /* ---------------- 地图状态（可编辑） ---------------- */
 let KIND = MAP_DEFAULT.map(s => s.split('').map(Number));
 let DIST = [], FREE = [], DISTOBS = [];
 
 function rebuild(){
-  /* DIST: 到最近 kind==1 的切比雪夫格数（多源 BFS） */
+  /* DIST: 到最近「不可走格」的切比雪夫格数（多源 BFS）。
+     2026-11-29 与固件 AStar.c Map_Init 完全一致：BFS 源 = 除 0/2 外全部
+     (1/3/4/5 障碍与功能区都参与膨胀)。原来只从 kind==1 出发，导致 3/4/5
+     周围没有安全余量，HTML 预览与实车 FREE 表相差 36 格。 */
   DIST = Array.from({length:N},()=>new Array(N).fill(99));
   const q=[];
-  for(let r=0;r<N;r++)for(let c=0;c<N;c++) if(KIND[r][c]===1){DIST[r][c]=0;q.push([r,c]);}
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++)
+    if(KIND[r][c]!==0 && KIND[r][c]!==2){DIST[r][c]=0;q.push([r,c]);}
   let h=0;
   while(h<q.length){
     const [r,c]=q[h++];
@@ -351,6 +368,12 @@ rebuild();
 const mapFree=(r,c)=> (r>=0&&r<N&&c>=0&&c<N&&FREE[r][c]===1);
 const mapDist=(r,c)=> (r>=0&&r<N&&c>=0&&c<N)?DIST[r][c]:0;
 const mapKind=(r,c)=> (r>=0&&r<N&&c>=0&&c<N)?KIND[r][c]:1;
+/* 窄走廊入口：上下或左右两侧同时被不可规划格夹住（与固件 Map_Narrow 一致）。
+   视线跳点简化时强制保留为航点，不许一步跳过窄道。 */
+const narrow=(r,c)=>{
+  if(r<1||r>=N-1||c<1||c>=N-1) return false;
+  return (!mapFree(r-1,c)&&!mapFree(r+1,c)) || (!mapFree(r,c-1)&&!mapFree(r,c+1));
+};
 
 /* ---------------- 坐标换算 ---------------- */
 /* r2 是"从上往下"的行号：r2=0 → y=2395，r2=239 → y=15 */
@@ -381,17 +404,26 @@ function findFree(r,c){
   return {r,c,ok:false};
 }
 
+/* 两点之间能否直线通过（与固件 s_los 一致，含显式 clearance 检查） */
 function los(x0,y0,x1,y1){
   const dx=x1-x0, dy=y1-y0, len=Math.hypot(dx,dy);
   const n=Math.floor(len/(CELL*0.25))+1;
   for(let i=0;i<=n;i++){
     const t=i/n, q=xy2cell(x0+dx*t, y0+dy*t);
     if(!mapFree(q.r,q.c)) return false;
+    if(mapDist(q.r,q.c)<CLEAR) return false;   /* 中心线到障碍 >= 200mm > 车半宽 */
   }
   return true;
 }
 
-/* 二叉堆 A*：8 邻域、禁斜穿角、octile 启发、贴边惩罚 */
+/* 轴对齐视线：只允许水平或垂直线段。2026-11-29 起规划层不再产生斜段。 */
+function losAxis(x0,y0,x1,y1){
+  if(Math.abs(x1-x0)>0.5 && Math.abs(y1-y0)>0.5) return false;
+  return los(x0,y0,x1,y1);
+}
+
+/* 二叉堆 A*：4 邻域（禁对角）、Manhattan 启发 x10、饱和软性离墙代价
+   （与固件 AStar.c 2026-11-29 重构一致，输出格路径天然轴对齐） */
 function astarCells(sr,sc,gr,gc){
   if(!mapFree(sr,sc)||!mapFree(gr,gc)) return null;
   const G=new Uint16Array(N*N).fill(65535);
@@ -409,7 +441,7 @@ function astarCells(sr,sc,gr,gc){
         [hf[m],hf[i]]=[hf[i],hf[m]]; [hi[m],hi[i]]=[hi[i],hi[m]]; i=m; } }
     return top; };
   const hfn=(r,c)=>{ const dx=Math.abs(r-gr), dy=Math.abs(c-gc);
-    return 10*Math.max(dx,dy)+4*Math.min(dx,dy); };
+    return 10*(dx+dy); };   /* Manhattan: 4 邻域每步>=10, 可采纳 */
 
   G[sr*N+sc]=0; push(hfn(sr,sc), sr*N+sc);
   let found=false;
@@ -418,12 +450,14 @@ function astarCells(sr,sc,gr,gc){
     if(cur===gr*N+gc){ found=true; break; }
     const r=Math.floor(cur/N), c=cur%N;
     for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+      if(dr&&dc) continue;                 /* 4 邻域：禁对角，路径横平竖直 */
       if(!dr&&!dc) continue;
       const nr=r+dr, nc=c+dc;
       if(!mapFree(nr,nc)) continue;
-      if(dr&&dc && (!mapFree(r+dr,c)||!mapFree(r,c+dc))) continue;   /* 禁斜穿角 */
-      let step = (dr&&dc)?14:10;
-      if(mapDist(nr,nc)<=EDGE_PENALTY_CELL) step+=4;
+      let step = 10;
+      /* 软性离墙: penalty = W*max(0, margin-dist), dist>=margin 饱和为 0。
+         只把路径拉向通道中线, 不封死窄路; Manhattan 启发仍是 step(>=10) 的下界。 */
+      step += WALL_W*Math.max(0, WALL_MARGIN-mapDist(nr,nc));
       const ng=G[cur]+step;
       if(ng<G[nr*N+nc]){ G[nr*N+nc]=ng; PAR[nr*N+nc]=cur; push(ng+hfn(nr,nc), nr*N+nc); }
     }
@@ -436,8 +470,17 @@ function astarCells(sr,sc,gr,gc){
   return out;
 }
 
-/* 小偏斜段(仅「从启停区出发」的首段, 横向偏差 <=80mm, 段长 >300mm): 保留斜线, 不折 L。
-   折 L 只为几十毫米横移就多转一次 90 度, 反而更慢更晃；斜线本身已过 LOS 检查。 */
+/* ============================================================
+   以下 keepDiag / ortho / dropShort / mergeCollinear 是旧「逐段 A* + 折 L」流水线。
+   2026-11-29 起固件 R1 改为【直线模式：按需 A* + 全路径视线跳点简化】,
+   不再调用这些函数。保留仅作历史参考，勿再启用 —— 折 L 会造出
+   「小距离横移也要转两个 90 度弯」的问题。
+   ============================================================ */
+/* ============================================================
+   以下 keepDiag / ortho / dropShort / mergeCollinear 为旧「逐段 A* + 折 L」流水线，
+   2026-11-29 起全部停用。当前生效链路：losAxis + 4 邻域 A* + orthoStrict
+   （见 planLeg）。勿再启用：它们会保留斜线段，制造 2~24 度的歪斜直行。
+   ============================================================ */
 function keepDiag(x0,y0,ax,ay,first){
   if(!first) return false;
   const q0=xy2cell(x0,y0);
@@ -516,35 +559,89 @@ function mergeCollinear(tx,ty){
   return {x:ox,y:oy};
 }
 
-/* 单腿：起点mm -> 终点mm，返回正交化后的航点（含首尾） */
-function planLeg(from, to, startYawRad){
-  const s=xy2cell(from.x,from.y), g=xy2cell(to.x,to.y);
-  const snapWarn = !mapFree(g.r,g.c);        /* 目标格本身不可规划 → 固件会吸附到附近 */
-  const sf=findFree(s.r,s.c), gf=findFree(g.r,g.c);
-  if(!sf.ok||!gf.ok) return {ok:false, snapWarn, reason:'起点或终点不可规划', pts:[from]};
-  const cells=astarCells(sf.r,sf.c,gf.r,gf.c);
-  if(!cells) return {ok:false, snapWarn, reason:'A* 找不到通路', pts:[from,to]};
-
-  /* 格心序列，首点用车真实位置，末点用精确目标 */
-  const px=cells.map(q=>cellCenter(q.r,q.c).x);
-  const py=cells.map(q=>cellCenter(q.r,q.c).y);
-  px[0]=from.x; py[0]=from.y;
-  if(cells.length>1){ px[px.length-1]=to.x; py[py.length-1]=to.y; }
-
-  /* 视线简化（与 s_build_from_cells 的 while 循环一致） */
-  const tx=[px[0]], ty=[py[0]];
-  let i=0;
-  while(i<cells.length-1){
-    let j=cells.length-1;
-    while(j>i+1 && !los(px[i],py[i],px[j],py[j])) j--;
-    i=j;
-    tx.push(px[i]); ty.push(py[i]);
+/* 单腿：起点mm -> 终点mm，与固件 Nav.c s_line_route_load 一一对应（2026-11-29）
+   1) 轴对齐直连  2) 两条 L 折线（两条腿都要 losAxis 安全）
+   3) 4 邻域 A* 绕行，只做同行/同列合并，窄走廊入口强制保留
+   4) orthoStrict 把任何残留斜段折成 L
+   结果：所有段都是 0/90/180/270 度，拐角全是 90 度。 */
+function orthoStrict(pts){
+  const out=[{x:pts[0].x,y:pts[0].y}];
+  const emit=(x,y)=>{
+    const m=out.length;
+    if(m>=2){
+      const ax=out[m-1].x-out[m-2].x, ay=out[m-1].y-out[m-2].y;
+      const bx=x-out[m-1].x, by=y-out[m-1].y;
+      const la=Math.hypot(ax,ay), lb=Math.hypot(bx,by);
+      if(la>0.5&&lb>0.5){
+        const cr=(ax*by-ay*bx)/(la*lb);
+        if(Math.abs(cr)<0.03 && (ax*bx+ay*by)>0){ out.pop(); }
+      }
+    }
+    out.push({x,y});
+  };
+  for(let i=1;i<pts.length;i++){
+    const x0=pts[i-1].x,y0=pts[i-1].y,x1=pts[i].x,y1=pts[i].y;
+    const ax=x1-x0, ay=y1-y0;
+    if(Math.abs(ax)<0.5||Math.abs(ay)<0.5){ emit(x1,y1); continue; }
+    const c1={x:x1,y:y0}, c2={x:x0,y:y1};
+    if(losAxis(x0,y0,c1.x,c1.y)&&losAxis(c1.x,c1.y,x1,y1)){ emit(c1.x,c1.y); emit(x1,y1); }
+    else if(losAxis(x0,y0,c2.x,c2.y)&&losAxis(c2.x,c2.y,x1,y1)){ emit(c2.x,c2.y); emit(x1,y1); }
+    else { emit(c1.x,c1.y); emit(x1,y1); }
   }
-  let r1=ortho(tx,ty,startYawRad);
-  let r2=dropShort(r1.x,r1.y,25);
-  let r3=mergeCollinear(r2.x,r2.y);
-  const pts=r3.x.map((x,k)=>({x,y:r3.y[k]}));
-  return {ok:true, snapWarn, pts};
+  return out;
+}
+
+function planLeg(from, to){
+  /* 1) 轴对齐直连 */
+  if(losAxis(from.x,from.y,to.x,to.y))
+    return {ok:true, snapWarn:false, pts:[from,to]};
+
+  /* 2) 两条 L 折线 */
+  if(losAxis(from.x,from.y,to.x,from.y) && losAxis(to.x,from.y,to.x,to.y))
+    return {ok:true, snapWarn:false, pts:[from,{x:to.x,y:from.y},to]};
+  if(losAxis(from.x,from.y,from.x,to.y) && losAxis(from.x,to.y,to.x,to.y))
+    return {ok:true, snapWarn:false, pts:[from,{x:from.x,y:to.y},to]};
+
+  /* 3) 4 邻域 A* 绕行 */
+  const s=xy2cell(from.x,from.y), g=xy2cell(to.x,to.y);
+  const snapWarn=!mapFree(g.r,g.c);
+  const sf=findFree(s.r,s.c), gf=findFree(g.r,g.c);
+  if(!sf.ok||!gf.ok)
+    return {ok:false, snapWarn, reason:'起点或终点不可规划', pts:[from,to]};
+
+  const cells=astarCells(sf.r,sf.c,gf.r,gf.c);
+  if(!cells)
+    return {ok:false, snapWarn, reason:'A* 找不到通路', pts:[from,to]};
+
+  const px=[from.x], py=[from.y];
+  for(let k=1;k<cells.length;k++){
+    const q=cellCenter(cells[k].r,cells[k].c); px.push(q.x); py.push(q.y);
+  }
+  const tx=[from.x], ty=[from.y];
+  let i=0;
+  while(i<px.length-1){
+    let j=px.length-1;
+    while(j>i+1){
+      if((px[j]===px[i]||py[j]===py[i]) && losAxis(px[i],py[i],px[j],py[j])) break;
+      j--;
+    }
+    for(let k=i+1;k<j;k++){
+      if(narrow(cells[k].r,cells[k].c)){ j=k; break; }
+    }
+    tx.push(px[j]); ty.push(py[j]);
+    i=j;
+  }
+  /* 精确标注点只有轴对齐 LOS 安全才替换末点 */
+  let reason='';
+  if(tx.length>1 && losAxis(tx[tx.length-1],ty[ty.length-1],to.x,to.y)){
+    tx[tx.length-1]=to.x; ty[ty.length-1]=to.y;
+  }else{
+    reason='目标精确点不安全，保留 A* 格心';
+  }
+  let pts=tx.map((x,k)=>({x,y:ty[k]}));
+  /* 4) 严格正交兜底 */
+  pts=orthoStrict(pts);
+  return {ok:true, snapWarn, reason, pts};
 }
 
 /* ============================================================
@@ -638,7 +735,7 @@ function recompute(){
       legs.push({pts:[cur],ok:true,hard:false,soft:false,out:false,len:0,reason:'',snapWarn:false});
       continue;
     }
-    const r=planLeg(cur,to,yaw);
+    const r=planLeg(cur,to);
     let lh=false, ls=false, lo=false, ll=0, hdIn=yaw;
     for(let k=1;k<r.pts.length;k++){
       const A=r.pts[k-1],B=r.pts[k];
