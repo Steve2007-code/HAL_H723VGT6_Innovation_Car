@@ -1,0 +1,3 @@
+F1/F2/F3 control-loop patch
+ts=20261129_232310
+files: Nav.c (modified), Nav.h / Debug.c (unchanged, backed up)

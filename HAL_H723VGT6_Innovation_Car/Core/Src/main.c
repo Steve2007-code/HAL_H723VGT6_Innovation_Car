@@ -152,6 +152,14 @@ int main(void)
 	//等 IMU 上电就绪: 实测上电后约 300ms 才开始应答轮询, 过早采样会白采
 	HAL_Delay(350);
 
+	/* 2026-11-30 H1: 达妙 IMU 上电后默认只回「应答成功但数据=0x7FFF」空帧,
+	   必须写一次 Restart_IMU(0x00) 才会启动姿态测量。实测: 未重启时
+	   gyro/euler/acc 全程恒 0, 手动转 90 度也无反应; 发 <<I>> 重启后
+	   帧立刻变真实数据, 顺时针转 90 度读到 -101 度(欧拉与积分一致)。
+	   不补这步 -> g_pose.yaw 冻结 -> 航向环开环 -> R1 乱跑。 */
+	Restart_IMU_Data_Quaternion();
+	HAL_Delay(500);            /* 等 IMU 重启就绪 */
+
 	//静止标定陀螺 z 轴零偏 (这 400ms 车必须完全不动)
 	Attitude_Calibrate(400);
 

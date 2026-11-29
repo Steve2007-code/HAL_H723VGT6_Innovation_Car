@@ -71,6 +71,12 @@ void Chassis_Hold(void)
     g_chassis.vx = 0.0f;
     g_chassis.vy = 0.0f;
     g_chassis.wz = 0.0f;
+    /* G4 2026-11-30: clear the ramp state too, so a stop is IMMEDIATE.
+       Previously cwz decayed by CH_ACC_W*0.005 = 0.04 per 5ms tick: from
+       wz=0.5 that is ~65ms of continued spin after <<v 0 0 0>>. */
+    g_chassis.cvx = 0.0f;
+    g_chassis.cvy = 0.0f;
+    g_chassis.cwz = 0.0f;
 }
 
 /**

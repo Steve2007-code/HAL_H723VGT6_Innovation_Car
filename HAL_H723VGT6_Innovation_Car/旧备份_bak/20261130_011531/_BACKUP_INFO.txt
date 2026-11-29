@@ -1,0 +1,8 @@
+G4 one-shot fix (R1 spinning after first waypoint) - backup BEFORE edit
+timestamp: 20261130_011531
+MDK-ARM\USER\src\Nav.c               59587 bytes  md5=f64a300ad8cf6734439d169fbe79b90a  bom=False  crlf=1670 lf=1670
+MDK-ARM\USER\inc\Nav.h                4524 bytes  md5=1fee0627a42d683687e11f72f3ef055c  bom=False  crlf=102 lf=102
+MDK-ARM\USER\src\Debug.c             19520 bytes  md5=04891355358f2265f1db3dc8cd982cef  bom=False  crlf=603 lf=603
+MDK-ARM\USER\src\Chassis.c            5153 bytes  md5=1d87bdafc4d19730dfcaa8c92fb14687  bom=False  crlf=0 lf=185
+MDK-ARM\USER\inc\Chassis.h            2777 bytes  md5=02de9de1e10174537985c31b02068202  bom=False  crlf=61 lf=61
+Core\Src\main.c                      20686 bytes  md5=b774fda31a1e9de62befb4c71dcf232f  bom=False  crlf=705 lf=705

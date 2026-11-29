@@ -1,0 +1,5 @@
+H1 + H3 pre-change backup  20261130_002603
+H1: main.c power-on Restart_IMU_Data_Quaternion() + ready delay
+H3: Nav.c yaw-feedback-frozen safety net (NAV_FAIL, why=5)
+Files: main.c, Nav.c, Nav.h, Attitude.c, Attitude.h, Debug.c
+Encoding: GBK, no BOM, CRLF (byte-exact copies)

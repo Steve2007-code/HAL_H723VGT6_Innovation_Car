@@ -13,7 +13,7 @@
  *==========================================================================*/
 
 #define NAV_WP_MAX        64
-#define NAV_ARRIVE_MM     14.0f     /* 中间航点到达判据 */
+#define NAV_ARRIVE_MM     10.0f    /* G9 P2: provincial deadband 0.5cm class */
 #define NAV_FINAL_MM      5.0f      /* 终点到达判据 (8->5, 实测原来总差 7.5mm) */
 #define NAV_PASS_MM       25.0f     /* 越过判据(沿段方向投影) */
 #define NAV_TURN_GATE    0.0175f   /* 段航向偏差>2度: 先原地转向再平移
@@ -80,6 +80,7 @@ void    Nav_Stop(void);
 void    Nav_SetGains(float kp, float kd, float kpy, float kdy);
 void    Nav_SetDockYaw(float deg);           /* 到点朝向, 999=取消 */
 void    Nav_ManualKick(void);
+void    Nav_ManualOverride(void);      /* G4: <<v>> cancels route/dock/ALIGN */
 void    Nav_SetManualWd(uint8_t on);
 extern uint8_t g_nav_manual_wd;
 void    Nav_GetGains(float *kp, float *kd, float *kpy, float *kdy);
@@ -92,8 +93,10 @@ void    Nav_PrintInfo(void);
 extern uint8_t g_yaw_mode;
 
 /* 失败原因: 1=IMU失效 2=转向超时 3=规划失败 4=起点/终点不可规划 */
+/* fail reason: 1=IMU dead 2=turn timeout 3=plan fail 4=bad start/goal
+   5=yaw feedback frozen 6=stuck at segment tail (G4) */
 extern volatile uint8_t g_nav_fail_why;
-
+extern volatile float   g_nav_dbg_cross, g_nav_dbg_fd, g_nav_dbg_t;  /* G4b diag */
 void    Nav_RouteStart(uint8_t on);
 void    Nav_RoutePoll(void);        /* 主循环调用: 到点后推进下一点 */
 uint8_t Nav_RouteBusy(void);

@@ -155,9 +155,14 @@ static void s_exec(char *ln, uint8_t framed)
         float vx = s_atof(&p);
         float vy = s_atof(&p);
         float wz = s_atof(&p);
-        g_nav_state = NAV_MANUAL;
-        Nav_ManualKick();
-        Chassis_SetBodyVel(vx, vy, wz);
+        /* G4: full takeover - cancel route/dock/ALIGN so nothing can steal
+           the chassis back on the next 5ms tick. A zero command is a HARD
+           stop (Chassis_Hold now clears the ramp state), not a 65ms ramp. */
+        Nav_ManualOverride();
+        if (fabsf(vx) < 1e-6f && fabsf(vy) < 1e-6f && fabsf(wz) < 1e-6f)
+            Chassis_Hold();
+        else
+            Chassis_SetBodyVel(vx, vy, wz);
         printf("# set vel %.3f %.3f %.3f\r\n", vx, vy, wz);
         break;
     }
