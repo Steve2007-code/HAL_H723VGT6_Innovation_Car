@@ -102,6 +102,10 @@ static uint32_t s_manual_tick = 0;
 static float s_carrot_mm = NAV_CARROT_DEF_MM;
 /* G9 P2: task leg speed cap (provincial firmware runs 20cm/s: "车重，快了就打滑") */
 static float s_nav_vmax = 0.60f;
+/* G19: S-curve. NAV_JERK limits how fast the speed command may change
+   (m/s^3). 4.0 => acceleration ramps 0..1.0 m/s^2 in 0.25s. */
+#define NAV_JERK   4.0f
+static float s_v_cmd = 0.0f;      /* last commanded speed magnitude (m/s) */
 /* G9 P1: split-turn state (from Go.c go_split_start) */
 static float   s_lock_yaw  = 0.0f;
 static uint8_t s_split_wpi = 0xFF;
@@ -746,6 +750,7 @@ void Nav_Update(void)
             fabsf(g_chassis.fb_wz) > NAV_SETTLE_WZ)
             s_settle_ms = Tick;                     /* 还在动: 重新计时 */
         Chassis_SetBodyVel(0.0f, 0.0f, 0.0f);
+        s_v_cmd = 0.0f;                  /* G19: stopped -> next leg ramps from 0 */
         if ((uint32_t)(Tick - s_settle_ms) < (uint32_t)g_nav_settle_ms &&
             (uint32_t)(Tick - s_settle_t0)  < ((uint32_t)g_nav_settle_ms + NAV_SETTLE_MAX_EXTRA))
             return;
@@ -797,8 +802,16 @@ void Nav_Update(void)
     vy = s_kp_pos * by - s_kd_pos * g_chassis.fb_vy;
 
     /* ---- 到点前按距离限速 (减速度 0.8 m/s^2) ---- */
-    vlim = sqrtf(2.0f * g_nav_a_dec * d * 0.001f);
-    if (vlim > s_nav_vmax) vlim = s_nav_vmax;   /* G11: cap speed to limit strafe slip */
+    vlim = sqrtf(2.0f * g_nav_a_dec * d * 0.001f);   /* T: max allowed by braking */
+    if (vlim > s_nav_vmax) vlim = s_nav_vmax;
+    /* G19: S-curve - limit the change of the speed command per 5ms tick */
+    {
+        float dv = NAV_JERK * 0.005f;                /* 0.02 m/s per tick at J=4 */
+        if (vlim > s_v_cmd + dv)      vlim = s_v_cmd + dv;
+        else if (vlim < s_v_cmd - dv) vlim = s_v_cmd - dv;
+        if (vlim < 0.0f) vlim = 0.0f;
+        s_v_cmd = vlim;
+    }
     vn = sqrtf(vx * vx + vy * vy);
     if (vn > vlim && vn > 0.0001f)
     {
