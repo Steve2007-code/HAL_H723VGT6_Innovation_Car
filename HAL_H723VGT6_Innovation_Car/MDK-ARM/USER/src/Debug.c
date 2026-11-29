@@ -521,7 +521,7 @@ void Debug_Task(void)
     /* M 命令没回执: 说明 F103 没收到(链路)或固件不支持该子命令 */
     if (Link_TakeMiss())
     {
-        printf("# 警告: F103 未回执(M 命令发出 500ms 无 S 帧) —— 检查 F103 固件版本或 UART7 链路\r\n");
+        printf("# 警告: F103 未回执(M 命令发出 800ms 无 S 帧) —— 检查 F103 固件版本或 UART7 链路\r\n");
     }
 
     /* 机械臂状态回显: Link 层暂存, 这里取出打印(yaw 折成度) */

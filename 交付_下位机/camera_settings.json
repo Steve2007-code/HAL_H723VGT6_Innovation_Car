@@ -1,8 +1,9 @@
 {
   "cam": 1,
   "res": "640x480",
-  "exposure": -7.0,
-  "brightness": 0.0,
-  "gamma": 112.0,
-  "gain": 0.0
+  "exposure": -9.0,
+  "brightness": 6.0,
+  "gamma": 72.0,
+  "gain": 0.0,
+  "auto_wb": 0.0
 }

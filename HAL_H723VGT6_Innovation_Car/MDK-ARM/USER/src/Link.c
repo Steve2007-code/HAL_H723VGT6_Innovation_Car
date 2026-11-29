@@ -4,7 +4,9 @@
 
 /* ==================== 通用成帧层 (独立实例 s_link_h723) ==================== */
 #define FR_RX_SZ    256         /* 加大接收缓冲: 主循环被 printf 占用时不易溢出丢帧 */
-#define FR_BODY_SZ  32
+#define FR_BODY_SZ  96          /* 原 32: F103 的 S 帧有 11 个字段(最多 47 字符),
+                                   超 cap-1=31 字符会被 s_frame_poll 整帧丢弃
+                                   -> 一动起来就收不到回执, 别改小 */
 
 typedef struct
 {
