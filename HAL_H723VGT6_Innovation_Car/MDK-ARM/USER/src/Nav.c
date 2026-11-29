@@ -101,7 +101,7 @@ static uint32_t s_manual_tick = 0;
                                           corner an arc and only 180 reversals spin */
 static float s_carrot_mm = NAV_CARROT_DEF_MM;
 /* G9 P2: task leg speed cap (provincial firmware runs 20cm/s: "车重，快了就打滑") */
-static float s_nav_vmax = 0.65f;
+static float s_nav_vmax = 0.60f;
 /* G9 P1: split-turn state (from Go.c go_split_start) */
 static float   s_lock_yaw  = 0.0f;
 static uint8_t s_split_wpi = 0xFF;
@@ -146,7 +146,7 @@ float Nav_GetCarrot(void) { return s_carrot_mm; }
 static float s_turn_wz_max = 2.00f;
 /* 最小转向角速度: 麦轮原地转的静摩擦很大, 误差小的时候纯 P 输出只有 0.1 rad/s,
    车根本转不动 -> 卡在差 1~2 度处直到超时. 加个下限把它推过去. */
-#define NAV_TURN_MIN_WZ   0.25f
+#define NAV_TURN_MIN_WZ   0.18f   /* G18: 0.25 overshot at the gate */
 /* ---- F1/F2 control-loop stabilisation (2026-11-29) ----
    R1 ran fine once but drifted off-axis / circled at wp=8 on other runs.
    Root causes fixed here:
@@ -183,11 +183,11 @@ static volatile float s_yaw_dbg = 0.0f;     /* G4: real heading target for telem
    fb_wz 是四轮编码器实测(Chassis.c), yaw_rate 是 IMU 陀螺。车真在自转
    但 IMU 说没转 => g_pose.yaw 冻结 => 航向环永不收敛 + 里程计用固定 90 度
    积分出假轨迹(实车乱跑)。持续 NAV_YAWFZ_MS 就立刻停车报 FAIL。 */
-#define NAV_YAWFZ_WZ_MIN    0.30f  /* 编码器实测自转门限 rad/s */
+#define NAV_YAWFZ_WZ_MIN    0.15f  /* G18: catch slow frozen-IMU spin */  /* 编码器实测自转门限 rad/s */
 #define NAV_YAWFZ_RATE_MAX  0.02f  /* IMU 角速度「几乎为零」门限 rad/s */
 #define NAV_YAWFZ_MS        300u   /* 连续满足多久判冻结 (Tick 单位 1ms) */
 static uint32_t s_yawfz_t0 = 0;    /* 冻结计时起点 */
-#define NAV_TURN_TIMEOUT_MS    7000u   /* 7s 转不到位就判失败 (原来 4s: 转向降到 0.9 后 180 度要 4.1s, 必然误判) */
+#define NAV_TURN_TIMEOUT_MS    3500u   /* 7s 转不到位就判失败 (原来 4s: 转向降到 0.9 后 180 度要 4.1s, 必然误判) */
 static uint32_t s_turn_ms = 0;
 
 /* 转到位后的「停稳驻留」: 命令零速度, 等实际反馈速度真的归零并保持一小段时间,
@@ -195,7 +195,7 @@ static uint32_t s_turn_ms = 0;
    避免「还在转就起步」: 转向残余 + 平移叠加时, 麦轮侧向刮地, 而这段滑移在
    里程计里完全看不见 (fb_vx/fb_vy 只反映轮子转速, 不反映车体侧滑)。
    2026-11-21 实测: 单腿直线误差 0mm, 组合整圈物理偏差 115mm, 怀疑点即此过渡。 */
-#define NAV_SETTLE_WAIT_MS   50u    /* G11: 300->100, shorter dwell per waypoint */
+#define NAV_SETTLE_WAIT_MS   30u    /* G11: 300->100, shorter dwell per waypoint */
 #define NAV_SETTLE_MAX_EXTRA 600u    /* 最长再等多久(卡住也不无限等) */
 #define NAV_SETTLE_V         0.015f  /* m/s,   平移速度归零阈值 */
 #define NAV_SETTLE_WZ        0.03f   /* rad/s, 角速度归零阈值 */
@@ -760,9 +760,13 @@ void Nav_Update(void)
     /* ---- 到点/越过判据 ---- */
     if (d < ((s_wpi + 1 >= s_wpn) ? NAV_FINAL_MM : NAV_ARRIVE_MM))
     {
-        /* 不停车通过: 只推进航点, 不把速度清零.
-           下一周期会按新段重新算 vx/vy; 若新段要转向, 自然进入转向分支停车转.
-           终点由 s_wp_next -> Chassis_Hold() 停下来. */
+        /* G16: waypoint position reset (grid snapping).
+           The car is at the waypoint; force the odometry pose to the exact
+           waypoint coordinate so wheel-slip error does not accumulate over the
+           route. Heading is NOT touched (IMU owns it). Provincial firmware does
+           the same via GO_SetTaskPos(). */
+        g_pose.x = s_wpx[s_wpi];
+        g_pose.y = s_wpy[s_wpi];
         s_wp_next();
         return;
     }

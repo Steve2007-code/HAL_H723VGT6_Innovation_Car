@@ -16,7 +16,7 @@
 #define NAV_ARRIVE_MM     10.0f    /* G9 P2: provincial deadband 0.5cm class */
 #define NAV_FINAL_MM      5.0f      /* 终点到达判据 (8->5, 实测原来总差 7.5mm) */
 #define NAV_PASS_MM       25.0f     /* 越过判据(沿段方向投影) */
-#define NAV_TURN_GATE    0.0175f   /* 段航向偏差>2度: 先原地转向再平移
+#define NAV_TURN_GATE    0.026f   /* 段航向偏差>2度: 先原地转向再平移
                                       (2->1 度: 为了压掉每圈累积的几度) */
 #define NAV_YAW_INIT     1.570796f /* 初始车头朝向: 地图上方(+y)=90度 */
 #define NAV_CELL_MM       MAP_CELL_MM
