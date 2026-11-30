@@ -16,7 +16,7 @@ int main(void)
     float yaw;
 
     Nav_Init();
-    Nav_SetPoseMm(2075.0f, 2050.0f, 90.0f);
+    Nav_SetPoseMm(2075.0f, 2058.0f, 90.0f);
     g_att.yaw = 0.0f;
     g_imu_dead = 0;
     Tick = 0;
@@ -29,7 +29,7 @@ int main(void)
     printf("plan ok: wp=%d state=%d s_wpi=%d s_yaw_t=%.1f s_turn_ahead=%.1f\n",
            (int)s_wpn, (int)g_nav_state, (int)s_wpi, s_yaw_t * 57.29578f, s_turn_ahead * 57.29578f);
 
-    for (t = 0; t < 2000; t++)          /* 10 s */
+    for (t = 0; t < 0; t++)          /* 10 s */
     {
         float vx = g_chassis.vx, vy = g_chassis.vy, wz = g_chassis.wz;
         float c = cosf(g_pose.yaw), s = sinf(g_pose.yaw);

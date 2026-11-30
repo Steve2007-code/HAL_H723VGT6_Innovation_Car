@@ -177,8 +177,10 @@ static float s_carrot_mm = NAV_CARROT_DEF_MM;
    现场可用 <<V x>> 随时改回 0.30。 */
 static float s_nav_vmax = 0.75f;
 /* 拐前减速: 到拐点还剩这么多 mm, 且接下来要拐 >45 度 -> 先把速度压到 NAV_CORNER_V */
+/* 拐前减速: 到拐点还剩 350mm 且要拐 >45 度时, 先把速度压到 0.25。
+   (2026-12-01 曾试过 450/0.12, 摆尾是小了但整圈慢 8 秒、拖得更长, 已回滚) */
 #define NAV_CORNER_MM   350.0f
-#define NAV_CORNER_V    0.25f
+#define NAV_CORNER_V    0.75f   /* 2026-12-01: 按用户要求关掉拐前减速(等于不生效) */
 static float s_turn_ahead = 0.0f;   /* 本段终点之后要拐多少(rad, 带符号) */
 /* G19: S-curve. NAV_JERK limits how fast the speed command may change
    (m/s^3). 4.0 => acceleration ramps 0..1.0 m/s^2 in 0.25s. */
@@ -277,7 +279,13 @@ static uint32_t s_eulerstuck_t0 = 0;
 #define NAV_EULERSTUCK_MS   300u
 static uint32_t s_align_bad_t0 = 0;
 #define NAV_ALIGN_BAD_MS    1500u   /* 平移时车头差 >60 度持续这么久 -> 停车 */    /* 冻结计时起点 */
-#define NAV_TURN_TIMEOUT_MS    3500u   /* 7s 转不到位就判失败 (原来 4s: 转向降到 0.9 后 180 度要 4.1s, 必然误判) */
+#define NAV_TURN_TIMEOUT_MS    3500u   /* 兜底值, 实际按角度算, 见 s_turn_allow_ms */
+static uint32_t s_turn_allow_ms = NAV_TURN_TIMEOUT_MS;
+/* 2026-12-01: 转向"卡住检测" —— 只要还在转就一直等, 800ms 不动才算失败 */
+static uint32_t s_turn_prog_ms  = 0;
+static float    s_turn_last_yaw = 0.0f;
+#define NAV_TURN_STUCK_MS   800u
+#define NAV_TURN_HARD_MS    20000u   /* 7s 转不到位就判失败 (原来 4s: 转向降到 0.9 后 180 度要 4.1s, 必然误判) */
 static uint32_t s_turn_ms = 0;
 
 /* 转到位后的「停稳驻留」: 命令零速度, 等实际反馈速度真的归零并保持一小段时间,
@@ -326,6 +334,21 @@ static float s_kp_pos = 6.00f;
 static float s_kd_pos = 0.00f;
 static float s_kp_yaw = 4.00f;
 static float s_kd_yaw = 0.00f;
+/* 2026-12-01: 航向积分。纯 P 环会留 0.4 度稳态偏差 -> 每米横移 7mm (往返 25mm) */
+static float s_yaw_i    = 0.00f;
+/* 2026-12-01: 1 = 每个拐点都停车转正(不再摆尾过弯) */
+static uint8_t s_all_stop = 0;
+/* 2026-12-01: 航线整体偏置(mm), <<Q>> 现场调 */
+static float s_route_dx = 0.0f;
+/* 2026-12-01: 大角度掉头前的倒退量(mm) 与执行状态 */
+static float   s_backoff_mm   = 0.0f;
+/* 2026-12-01: 1 = 平移相不用横移纠偏, 改成航向偏置斜切回线 */
+static uint8_t s_no_strafe    = 1;
+static uint8_t s_backing      = 0;
+static float   s_bo_x = 0.0f, s_bo_y = 0.0f;
+static float s_route_dy = 0.0f;
+#define NAV_KI_YAW     1.0f      /* 积分增益 (1/s^2) */
+#define NAV_YW_I_MAX   0.25f     /* 积分项限幅 rad/s */
 
 /*-----------------------------------------------------------------*/
 static void s_cell_to_xy(int r, int c, float *x, float *y)
@@ -626,6 +649,8 @@ static void s_wp_next(void)
         g_nav_state = NAV_DONE;
         return;
     }
+    s_yaw_i = 0.0f;                 /* 2026-12-01: 新段, 积分清零 */
+    s_backing = 0;
     s_seg_x0 = s_wpx[s_wpi - 1];
     s_seg_y0 = s_wpy[s_wpi - 1];
     s_leg_begin();
@@ -733,7 +758,8 @@ void Nav_Update(void)
 
         /* 车真在平移(|fb_vx|/|fb_vy| 有量)却一直转不过去 -> 已经不在跟航向了。
            原地对准阶段 fb_vx/vy 接近 0, 不会被误判。 */
-        if ((fabsf(g_chassis.fb_vx) > 0.02f || fabsf(g_chassis.fb_vy) > 0.02f) &&
+        if (!s_backing &&
+            (fabsf(g_chassis.fb_vx) > 0.02f || fabsf(g_chassis.fb_vy) > 0.02f) &&
             fabsf(Attitude_WrapPi(s_yaw_t - g_pose.yaw)) > 1.0472f)
         {
             if (s_align_bad_t0 == 0u) s_align_bad_t0 = Tick;
@@ -753,6 +779,32 @@ void Nav_Update(void)
             return;
         }
     }
+
+    /* ---- 2026-12-01: 大角度掉头前先倒退 <<B mm>> ----
+       目的: 原地转的扫掠圆心压在物料上会碰, 先退开一段再转。 */
+    if (g_nav_state == NAV_RUN && s_is_task_now && s_turn_phase == 0 &&
+        s_backoff_mm > 0.0f && fabsf(Attitude_WrapPi(s_yaw_t - g_pose.yaw)) > 2.60f)
+    {
+        if (!s_backing)
+        {
+            s_backing = 1;
+            s_bo_x = g_pose.x;  s_bo_y = g_pose.y;
+        }
+        else
+        {
+            float bx = g_pose.x - s_bo_x, by = g_pose.y - s_bo_y;
+            if (sqrtf(bx * bx + by * by) >= s_backoff_mm)
+            {
+                s_backing = 0;
+                Chassis_Hold();
+                s_turn_ms = 0;
+                return;
+            }
+            Chassis_SetBodyVel(-0.12f, 0.0f, 0.0f);   /* 沿当前航向倒车 */
+            return;
+        }
+    }
+    else if (s_turn_phase != 0) s_backing = 0;
 
     /* ---- 到点后对准指定朝向 ---- */
     if (g_nav_state == NAV_ALIGN)
@@ -776,14 +828,25 @@ void Nav_Update(void)
            会一直等到 NAV_TURN_TIMEOUT_MS 判 why=2 失败 (180 度对准必踩)。 */
         if (fabsf(wz) < NAV_TURN_MIN_WZ)
             wz = (yaw_err > 0.0f) ? NAV_TURN_MIN_WZ : -NAV_TURN_MIN_WZ;
-        if (s_turn_ms == 0) s_turn_ms = Tick;
-        else if ((uint32_t)(Tick - s_turn_ms) > NAV_TURN_TIMEOUT_MS)
+        if (s_turn_ms == 0)
         {
-            s_turn_ms = 0;
-            Chassis_Hold();
-            g_nav_fail_why = 2;
-            g_nav_state = NAV_FAIL;
-            return;
+            s_turn_ms = Tick;
+            s_turn_prog_ms  = Tick;
+            s_turn_last_yaw = g_pose.yaw;
+        }
+        else
+        {
+            float dy = fabsf(Attitude_WrapPi(g_pose.yaw - s_turn_last_yaw));
+            if (dy > 0.02f) { s_turn_prog_ms = Tick; s_turn_last_yaw = g_pose.yaw; }
+            if ((uint32_t)(Tick - s_turn_prog_ms) > NAV_TURN_STUCK_MS ||
+                (uint32_t)(Tick - s_turn_ms)      > NAV_TURN_HARD_MS)
+            {
+                s_turn_ms = 0;
+                Chassis_Hold();
+                g_nav_fail_why = 2;
+                g_nav_state = NAV_FAIL;
+                return;
+            }
         }
         Chassis_SetBodyVel(0.0f, 0.0f, wz);
         return;
@@ -883,10 +946,22 @@ void Nav_Update(void)
     s_yaw_dbg = s_yaw_t;                  /* G4: telemetry = real heading target */
     /* G66: 任务点判定 —— 只有任务点才停车转向 */
     s_is_task_now = 1;
-    if (rt_line) s_is_task_now = s_stop_at(s_wpi);   /* 任务标记随航点走, 不再靠坐标 +-10mm 匹配 */
+    if (rt_line) s_is_task_now = s_stop_at(s_wpi);
+    if (s_all_stop) s_is_task_now = 1;   /* <<J 1>>: 所有拐点都停车转正 */   /* 任务标记随航点走, 不再靠坐标 +-10mm 匹配 */
 
     yaw_err = Attitude_WrapPi(s_yaw_t - g_pose.yaw);
     wz = s_kp_yaw * yaw_err - s_kd_yaw * g_att.yaw_rate;
+
+    /* 2026-12-01: 航向小积分。只在"正在平移"(phase 2)且偏差小于 8.6 度时累加,
+       大角度转向/对准阶段清零, 避免积分饱和。作用: 把 0.4 度的稳态偏差压到 0。 */
+    if (s_turn_phase == 2 && fabsf(yaw_err) < 0.15f)
+    {
+        s_yaw_i += yaw_err * NAV_KI_YAW * 0.005f;
+        if (s_yaw_i >  NAV_YW_I_MAX) s_yaw_i =  NAV_YW_I_MAX;
+        if (s_yaw_i < -NAV_YW_I_MAX) s_yaw_i = -NAV_YW_I_MAX;
+    }
+    else s_yaw_i = 0.0f;
+    wz += s_yaw_i;
 
     /* G51: 第一段（出启停区）斜向平移 —— 车头不动、不原地转。
        车长 270，转到斜角后包围盒会超出启停区角落，所以这一段保持车头,
@@ -900,8 +975,12 @@ void Nav_Update(void)
     }
 
     /* ---- 拐点状态机: 0=需要对准  1=停稳驻留  2=已放行(之后连续平移) ---- */
-    if (s_turn_phase != 0 && fabsf(yaw_err) > NAV_TURN_GATE)
-        s_turn_phase = 0;              /* 平移中航向跑偏过大 -> 重新停下对准 */
+    {
+        /* 2026-12-01: no-strafe 下航向偏置会主动让车斜切回线(最多 8 度), 门槛放宽到 15 度 */
+        float gate = s_no_strafe ? 0.26f : NAV_TURN_GATE;
+        if (s_turn_phase != 0 && fabsf(yaw_err) > gate)
+            s_turn_phase = 0;
+    }              /* 平移中航向跑偏过大 -> 重新停下对准 */
 
     if (s_turn_phase == 0 && s_is_task_now)
     {
@@ -916,16 +995,28 @@ void Nav_Update(void)
             if (fabsf(yaw_err) > NAV_TURN_GATE && fabsf(wz) < NAV_TURN_MIN_WZ)
                 wz = (yaw_err > 0.0f) ? NAV_TURN_MIN_WZ : -NAV_TURN_MIN_WZ;
 
-            /* 超时: 转不动就判失败, 绝不无限转 */
-            if (s_turn_ms == 0) s_turn_ms = Tick;
-            else if ((uint32_t)(Tick - s_turn_ms) > NAV_TURN_TIMEOUT_MS)
+            /* 超时: 转不动就判失败, 绝不无限转。2026-12-01: 按起始角度给足时间,
+               否则 180 度掉头(实测 3.5s)会正好撞上固定 3.5s 的阈值。 */
+            if (s_turn_ms == 0)
             {
-                s_turn_ms = 0;
-                s_settle_ms = 0;  s_settle_t0 = 0;
-                Chassis_Hold();
-                g_nav_fail_why = 2;
-                g_nav_state = NAV_FAIL;
-                return;
+                s_turn_ms = Tick;
+                s_turn_prog_ms  = Tick;
+                s_turn_last_yaw = g_pose.yaw;
+            }
+            else
+            {
+                float dy = fabsf(Attitude_WrapPi(g_pose.yaw - s_turn_last_yaw));
+                if (dy > 0.02f) { s_turn_prog_ms = Tick; s_turn_last_yaw = g_pose.yaw; }
+                if ((uint32_t)(Tick - s_turn_prog_ms) > NAV_TURN_STUCK_MS ||
+                    (uint32_t)(Tick - s_turn_ms)      > NAV_TURN_HARD_MS)
+                {
+                    s_turn_ms = 0;
+                    s_settle_ms = 0;  s_settle_t0 = 0;
+                    Chassis_Hold();
+                    g_nav_fail_why = 2;
+                    g_nav_state = NAV_FAIL;
+                    return;
+                }
             }
             Chassis_SetBodyVel(0.0f, 0.0f, wz);
             return;
@@ -1050,6 +1141,30 @@ void Nav_Update(void)
         vy = vy * vlim / vn;
     }
 
+    /* 2026-12-01: 不用横移纠偏。麦轮横移打滑, 里程计会虚增位移。
+       改成把横向偏差折算成航向偏置(最多 8 度), 像汽车一样斜着切回线。
+       首段(G51 出启停区的斜向平移)保持原样。 */
+    if (s_no_strafe && s_turn_phase == 2 && s_wpi != 1)
+    {
+        float gx = s_wpx[s_wpi] - s_seg_x0;
+        float gy = s_wpy[s_wpi] - s_seg_y0;
+        float gl = sqrtf(gx * gx + gy * gy);
+        vy = 0.0f;
+        if (gl > 100.0f)
+        {
+            float ct = ((g_pose.x - s_seg_x0) * (-gy) +
+                        (g_pose.y - s_seg_y0) * gx) / gl;
+            float look = (d > 300.0f) ? d : 300.0f;
+            float bias = -atanf(ct / look);
+            float we;
+            if (bias >  0.14f) bias =  0.14f;
+            if (bias < -0.14f) bias = -0.14f;
+            we = Attitude_WrapPi(s_yaw_t + bias - g_pose.yaw);
+            wz = s_kp_yaw * we - s_kd_yaw * g_att.yaw_rate + s_yaw_i;
+            if (wz >  s_turn_wz_max) wz =  s_turn_wz_max;
+            if (wz < -s_turn_wz_max) wz = -s_turn_wz_max;
+        }
+    }
     Chassis_SetBodyVel(vx, vy, wz);
 }
 
@@ -1093,6 +1208,7 @@ static void s_commit(void)
     }
 
     s_leg_begin();
+    s_yaw_i = 0.0f;                 /* 2026-12-01: 新规划, 积分清零 */
     s_yaw_lock = g_pose.yaw;
     if (s_wpi == 1)
         s_yaw_t = s_yaw_pick(s_seg_yaw(s_wpx[0], s_wpy[0], s_wpx[1], s_wpy[1]));
@@ -1366,13 +1482,17 @@ static void s_build_from_cells(int n)
     while (i < n - 1)
     {
         j = n - 1;
-        /* 2026-11-29: same-row / same-col jump only. A diagonal LOS
-           shortcut would turn the orthogonal A* path back into a tilt. */
+        /* 2026-12-01: 同行/同列的判断给 30mm 容差。
+           以前用 int16 精确相等: 车停在 2074.95 和终点 2075 就差 0.05mm,
+           截断成 2074 != 2075, 直连被拒 -> 留下 A* 格心的 37mm 横移
+           (实车为这 37mm 要转两个 90 度, 2.2 秒白打滑)。
+           30mm / 1650mm 不到 1 度, 肉眼就是一条直线。 */
         while (j > i + 1)
         {
-            if ((s_px[j] == s_px[i] || s_py[j] == s_py[i]) &&
-                s_los_axis((float)s_px[i], (float)s_py[i],
-                           (float)s_px[j], (float)s_py[j])) break;
+            if ((fabsf((float)s_px[j] - (float)s_px[i]) < 30.0f ||
+                 fabsf((float)s_py[j] - (float)s_py[i]) < 30.0f) &&
+                s_los((float)s_px[i], (float)s_py[i],
+                      (float)s_px[j], (float)s_py[j])) break;
             j--;
         }
         i = j;
@@ -1586,6 +1706,37 @@ uint8_t Nav_PlanToZone(uint8_t kind, uint8_t idx)
     if (!Nav_DockCell(kind, idx, &r, &c)) return 0;
     return Nav_PlanToCell(r, c);
 }
+
+void Nav_SetNoStrafe(uint8_t on)
+{
+    s_no_strafe = on ? 1 : 0;
+    printf("# no-strafe = %d  (1=航向切回线, 0=旧横移纠偏)\r\n", s_no_strafe);
+}
+uint8_t Nav_GetNoStrafe(void) { return s_no_strafe; }
+
+void Nav_SetBackoff(float mm)
+{
+    if (mm >= 0.0f && mm <= 400.0f) s_backoff_mm = mm;
+    printf("# backoff before big turn = %.0f mm  (<<B 0>> off)\r\n", s_backoff_mm);
+}
+float Nav_GetBackoff(void) { return s_backoff_mm; }
+
+void Nav_SetRouteOffset(float dx, float dy)
+{
+    if (dx > -300.0f && dx < 300.0f) s_route_dx = dx;
+    if (dy > -300.0f && dy < 300.0f) s_route_dy = dy;
+    printf("# route offset = (%+.0f, %+.0f) mm  (takes effect on next <<R>>)\r\n",
+           s_route_dx, s_route_dy);
+}
+float Nav_GetRouteOffsetX(void) { return s_route_dx; }
+float Nav_GetRouteOffsetY(void) { return s_route_dy; }
+
+void Nav_SetAllStop(uint8_t on)
+{
+    s_all_stop = on ? 1 : 0;
+    printf("# all-stop = %d  (1=每个拐点都停车转正)\r\n", s_all_stop);
+}
+uint8_t Nav_GetAllStop(void) { return s_all_stop; }
 
 void Nav_SetVmax(float v)
 {
@@ -1888,6 +2039,17 @@ static void s_line_route_load(void)
 
     s_load_bad = 0;
     s_tn = 0;
+
+    /* 2026-12-01: 位姿离航线起点太远 -> 多半是忘了 <<q x y yaw>> */
+    if (rt_n > 0)
+    {
+        float ddx = cx - rt_x[0];
+        float ddy = cy - rt_y[0];
+        if (ddx * ddx + ddy * ddy > 160000.0f)          /* 400mm */
+            printf("# route%d WARN: pose (%.0f,%.0f) is far from the route start (%.0f,%.0f)"
+                   " - did you forget <<q x y yaw>> ?\r\n",
+                   rt_id, cx, cy, rt_x[0], rt_y[0]);
+    }
     s_tx[0] = cx;  s_ty[0] = cy;  s_ttask[0] = 0;  s_tn = 1;
 
     /* --- 整条人画航线 -> 参考路径(只有 A* 绕行时才会用到它) --- */
@@ -1897,7 +2059,7 @@ static void s_line_route_load(void)
         s_gx[gn] = cx;  s_gy[gn] = cy;  gn++;
         for (i = 0; i < rt_n && gn < NAV_GUIDE_MAX; i++)
         {
-            float x = rt_x[i], y = rt_y[i];
+            float x = rt_x[i] + s_route_dx, y = rt_y[i] + s_route_dy;
             if (x < 0.0f) x = 0.0f;
             if (x > lim)  x = lim;
             if (y < 0.0f) y = 0.0f;
@@ -1909,11 +2071,14 @@ static void s_line_route_load(void)
         AStar_SetGuide(s_gx, s_gy, (int)gn);
         printf("# route%d: guide = %d-leg hand-drawn reference (%s)\r\n",
                rt_id, (int)gn - 1, AStar_GuideOn() ? "A* on" : "A* plain");
+        if (s_route_dx != 0.0f || s_route_dy != 0.0f)
+            printf("# route%d: offset (%+.0f, %+.0f) mm applied\r\n",
+                   rt_id, s_route_dx, s_route_dy);
     }
 
     for (i = 0; i < rt_n; i++)
     {
-        float tx = rt_x[i], ty = rt_y[i];
+        float tx = rt_x[i] + s_route_dx, ty = rt_y[i] + s_route_dy;
         uint8_t task = (rt_task != 0) ? rt_task[i] : 1;
         uint8_t appended = 0;
 

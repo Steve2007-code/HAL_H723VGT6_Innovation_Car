@@ -216,6 +216,18 @@ void Map_Init(void)
     }
 
     /* 可规划表: 非 1/3/4/5, 且离实体障碍足够远 */
+    /* 2026-12-01: 场地边界也当墙, 夹进离墙余量 (见上) */
+    for (r = 0; r < MAP_N; r++)
+    {
+        for (c = 0; c < MAP_N; c++)
+        {
+            int d1 = (r < c) ? r : c;
+            int d2 = (MAP_N - 1 - r < MAP_N - 1 - c) ? (MAP_N - 1 - r) : (MAP_N - 1 - c);
+            uint8_t db = (uint8_t)((d1 < d2) ? d1 : d2);
+            if (s_dist[IDX(r, c)] > db) s_dist[IDX(r, c)] = db;
+        }
+    }
+
     for (r = 0; r < MAP_N; r++)
     {
         for (c = 0; c < MAP_N; c++)

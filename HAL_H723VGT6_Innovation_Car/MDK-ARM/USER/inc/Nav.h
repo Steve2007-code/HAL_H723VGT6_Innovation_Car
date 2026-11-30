@@ -89,6 +89,19 @@ void    Nav_PrintInfo(void);
 /* 2026-12-01: yaw 漂移补偿 (度/秒)。正数 = 基准 yaw 每秒往上加。
    IMU 静止时 pose_yaw 若以 +0.1 度/秒 爬, 就 <<K -0.1>> 压掉它。 */
 /* 2026-12-01: 巡航速度现场可调 <<V x>> (0.10~0.75 m/s) */
+/* 2026-12-01: <<J 1>> 每个拐点都停车转正(关掉摆尾), 精度换时间 */
+/* 2026-12-01: <<Q dx dy>> 整条航线整体平移 mm, 抵消系统性偏置 */
+/* 2026-12-01: <<B mm>> 大角度掉头前先倒退, 把自转圆心挪离物料 */
+/* 2026-12-01: <<F 0/1>> 1=不用横移纠偏(默认), 改成航向切回线 */
+void    Nav_SetNoStrafe(uint8_t on);
+uint8_t Nav_GetNoStrafe(void);
+void    Nav_SetBackoff(float mm);
+float   Nav_GetBackoff(void);
+void    Nav_SetRouteOffset(float dx, float dy);
+float   Nav_GetRouteOffsetX(void);
+float   Nav_GetRouteOffsetY(void);
+void    Nav_SetAllStop(uint8_t on);
+uint8_t Nav_GetAllStop(void);
 void    Nav_SetVmax(float v);
 float   Nav_GetVmax(void);
 void    Nav_SetYawTrim(float deg_per_s);

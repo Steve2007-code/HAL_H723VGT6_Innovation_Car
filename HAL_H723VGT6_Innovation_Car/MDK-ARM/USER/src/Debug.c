@@ -62,7 +62,7 @@ static uint8_t s_need_frame(char cmd)
     case 'v': case 's': case 'd': case 'g': case 'z':
     case 'p': case 'r': case 'k': case 'h': case 'c': case 'w':
     case 'f': case 'R': case 'y': case 'q': case 'a': case 'G': case 'A': case 'T':
-    case 'D': case 'S': case 'M': case 'X': case 'I': case 'O': case 'K': case 'V':
+    case 'D': case 'S': case 'M': case 'X': case 'I': case 'O': case 'K': case 'V': case 'J': case 'Q': case 'B': case 'F':
         return 1;
     }
     return 0;
@@ -125,6 +125,10 @@ static void s_help(void)
     printf(" M E                强制重新请求使能 4340 (yaw 不动的恢复手段)\r\n");
     printf(" M S                中止自动流程(放料/卸料/夹取都停)\r\n");
     printf("   例: <<M A 3000 6000>>  <<M Y 90>>  <<M Y 40 120>>  <<M Q>>\r\n");
+    printf(" F <0/1>            no-strafe cross correction (1=steer back to the line, default)\r\n");
+    printf(" B <mm>             back off before a >=150deg turn (keeps the spin circle off the prop)\r\n");
+    printf(" Q <dx> <dy>        shift the whole route (mm), cancel a systematic offset\r\n");
+    printf(" J <0/1>            all-stop: stop-turn at every corner (kills corner swing)\r\n");
     printf(" V <m/s>            cruise speed 0.10~0.75 (default 0.75)\r\n");
     printf(" K <deg/s>          yaw drift trim: datum yaw += x deg/s (cancel IMU drift)\r\n");
     printf(" ---- 5x5 big cell obstacle ----\r\n");
@@ -221,6 +225,11 @@ static void s_exec(char *ln, uint8_t framed)
     {
         float x = s_atof(&p);
         float y = s_atof(&p);
+        {
+            float dx = x - g_pose.x, dy = y - g_pose.y;
+            if (dx * dx + dy * dy < 900.0f)
+                printf("# p: target is already under the car (use <<q>> to set the pose)\r\n");
+        }
         if (Nav_RouteBusy())
         {
             Nav_RouteStart(0);      /* 2026-12-01: 先停掉正在跑的航线, 免得两套路点互相顶 */
@@ -439,6 +448,49 @@ static void s_exec(char *ln, uint8_t framed)
     {
         int on = s_atoi(&p);
         Nav_RouteStart((uint8_t)(on > 0 ? on : 0));   /* 1/2 选路线, 0 停 */
+        break;
+    }
+
+    case 'J':
+    {
+        char *q = p;
+        while (*q == ' ' || *q == ',') q++;
+        if (*q == 0) printf("# all-stop = %d  (<<J 0/1>>)\r\n", Nav_GetAllStop());
+        else         Nav_SetAllStop((uint8_t)(s_atoi(&p) != 0));
+        break;
+    }
+
+    case 'Q':
+    {
+        char *q = p;
+        while (*q == ' ' || *q == ',') q++;
+        if (*q == 0)
+            printf("# route offset = (%+.0f, %+.0f) mm  (<<Q dx dy>>)\r\n",
+                   Nav_GetRouteOffsetX(), Nav_GetRouteOffsetY());
+        else
+        {
+            float dx = s_atof(&p);
+            float dy = s_atof(&p);
+            Nav_SetRouteOffset(dx, dy);
+        }
+        break;
+    }
+
+    case 'B':
+    {
+        char *q = p;
+        while (*q == ' ' || *q == ',') q++;
+        if (*q == 0) printf("# backoff = %.0f mm  (<<B mm>>)\r\n", Nav_GetBackoff());
+        else         Nav_SetBackoff(s_atof(&p));
+        break;
+    }
+
+    case 'F':
+    {
+        char *q = p;
+        while (*q == ' ' || *q == ',') q++;
+        if (*q == 0) printf("# no-strafe = %d  (<<F 0/1>>)\r\n", Nav_GetNoStrafe());
+        else         Nav_SetNoStrafe((uint8_t)(s_atoi(&p) != 0));
         break;
     }
 
