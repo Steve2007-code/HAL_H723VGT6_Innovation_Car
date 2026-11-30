@@ -331,6 +331,8 @@ static float   s_gpx[ASTAR_GUIDE_MAX];
 static float   s_gpy[ASTAR_GUIDE_MAX];
 static int     s_gn = 0;
 static uint8_t s_gdist[MAP_CELLS];
+static uint8_t s_band = 0;             /* 0=不限制; >0 = 只搜参考线两侧这么多格 */
+uint8_t        g_astar_offline = 0;    /* 1 = 这次 A* 走出了参考线走廊 */
 static float   s_path_dev_mm = 0.0f;
 
 /* 世界 mm -> 格坐标(浮点). 与 Nav.c 的 s_cell_to_xy 互逆:
@@ -483,7 +485,7 @@ static uint16_t s_guide_cost(int r, int c)
   * @param  sr,sc 起点格  gr,gc 终点格  out 输出缓冲(2*格数 字节)  max_cells 缓冲上限
   * @retval 路径格数, 失败 -1
   */
-int AStar_Search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
+static int s_search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
 {
     int i, r, c, nr, nc, dr, dc, cur, n = 0;
     uint16_t ng;
@@ -523,6 +525,7 @@ int AStar_Search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
                 if (dr == 0 && dc == 0) continue;
                 nr = r + dr;  nc = c + dc;
                 if (!Map_Free(nr, nc)) continue;
+                if (s_band && s_gdist[IDX(nr, nc)] > s_band) continue;   /* 参考线走廊外不搜 */
                 /* 步长代价 = 基础 10 + 贴墙余量罚 + 参考线偏离罚 */
                 {
                     uint16_t step = 10;
@@ -580,3 +583,23 @@ int AStar_Search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
     return n;
 }
 
+
+/* 2026-11-30: 参考线走廊。
+   有参考线时先只在这条走廊里搜(贴着人画的轨道绕), 搜不到(轨道被障碍彻底截断)
+   才放开整张图再搜一次 —— 那一次会置 g_astar_offline=1, Nav 会打印出来。 */
+int AStar_Search(int sr, int sc, int gr, int gc, uint8_t *out, int max_cells)
+{
+    int n;
+
+    g_astar_offline = 0;
+    s_band = AStar_GuideOn() ? (uint8_t)ASTAR_GUIDE_BAND : (uint8_t)0;
+    n = s_search(sr, sc, gr, gc, out, max_cells);
+    if (n < 0 && s_band)
+    {
+        s_band = 0;
+        n = s_search(sr, sc, gr, gc, out, max_cells);
+        g_astar_offline = 1;
+    }
+    s_band = 0;
+    return n;
+}

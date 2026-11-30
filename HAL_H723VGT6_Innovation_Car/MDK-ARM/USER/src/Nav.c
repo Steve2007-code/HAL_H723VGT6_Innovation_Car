@@ -13,6 +13,8 @@ Pose_t  g_pose;
    反推有效轮径 48.5 * 0.9755/0.99 = 47.79mm (胶辊受压, 比硬轮缘小 0.7mm)
    注意: 改了速度/加速度/地面之后必须重标, <<c>> 可现场改 */
 float   g_odom_scale = 0.9755f;
+/* 2026-12-01: yaw 漂移补偿(rad/s), <<K>> 现场调。见 Nav.h 说明。 */
+static float s_yaw_trim = 0.0f;
 
 /* G35b: IMU 加速度 x 编码器 互补融合（只纵向，补打滑）
    标定: <<v 0.4 0 0>> -> acc x = -2.358（前进为负，取反）
@@ -89,7 +91,8 @@ static float   s_gy[NAV_GUIDE_MAX];
 #define NAV_WP_BUF   (NAV_WP_MAX * 2)
 static float   s_ox[NAV_WP_BUF];
 static float   s_oy[NAV_WP_BUF];
-static uint8_t s_otask[NAV_WP_BUF];   /* 与 s_ox/s_oy 平行 */
+static uint8_t s_otask[NAV_WP_BUF];
+static uint8_t s_pdev[MAP_CELLS];     /* 临时: 本次 A* 路径每格离参考线的距离(格) */   /* 与 s_ox/s_oy 平行 */
 
 /* ---- 2026-11-30: 每段"走直了没有"的统计 ----
    跑歪只有两种原因, 这两个数能把它们分开:
@@ -169,8 +172,14 @@ static uint32_t s_manual_tick = 0;
                                           spin sometimes; 140 keeps every 90 deg
                                           corner an arc and only 180 reversals spin */
 static float s_carrot_mm = NAV_CARROT_DEF_MM;
-/* G9 P2: task leg speed cap (provincial firmware runs 20cm/s: "车重，快了就打滑") */
-static float s_nav_vmax = 0.30f;
+/* 2026-12-01: 巡航速度改 0.75 m/s (按用户要求)。
+   注意 g_odom_scale=0.9755 就是在 0.75 m/s 下标定的, 所以这个速度下里程计最准。
+   现场可用 <<V x>> 随时改回 0.30。 */
+static float s_nav_vmax = 0.75f;
+/* 拐前减速: 到拐点还剩这么多 mm, 且接下来要拐 >45 度 -> 先把速度压到 NAV_CORNER_V */
+#define NAV_CORNER_MM   350.0f
+#define NAV_CORNER_V    0.25f
+static float s_turn_ahead = 0.0f;   /* 本段终点之后要拐多少(rad, 带符号) */
 /* G19: S-curve. NAV_JERK limits how fast the speed command may change
    (m/s^3). 4.0 => acceleration ramps 0..1.0 m/s^2 in 0.25s. */
 #define NAV_JERK   4.0f
@@ -259,7 +268,15 @@ static volatile float s_yaw_dbg = 0.0f;     /* G4: real heading target for telem
 #define NAV_YAWFZ_WZ_MIN    0.15f  /* G18: catch slow frozen-IMU spin */  /* 编码器实测自转门限 rad/s */
 #define NAV_YAWFZ_RATE_MAX  0.02f  /* IMU 角速度「几乎为零」门限 rad/s */
 #define NAV_YAWFZ_MS        300u   /* 连续满足多久判冻结 (Tick 单位 1ms) */
-static uint32_t s_yawfz_t0 = 0;    /* 冻结计时起点 */
+static uint32_t s_yawfz_t0 = 0;
+/* 2026-12-01: 主循环心跳 + 欧拉角冻结 + 边走边转失控 三个保护 */
+volatile uint32_t g_nav_main_beat = 0;
+#define NAV_MAIN_STALL_MS   500u    /* 主循环 500ms 没动静 -> 停车 */
+static float    s_euler_prev = 0.0f;
+static uint32_t s_eulerstuck_t0 = 0;
+#define NAV_EULERSTUCK_MS   300u
+static uint32_t s_align_bad_t0 = 0;
+#define NAV_ALIGN_BAD_MS    1500u   /* 平移时车头差 >60 度持续这么久 -> 停车 */    /* 冻结计时起点 */
 #define NAV_TURN_TIMEOUT_MS    3500u   /* 7s 转不到位就判失败 (原来 4s: 转向降到 0.9 后 180 度要 4.1s, 必然误判) */
 static uint32_t s_turn_ms = 0;
 
@@ -398,7 +415,10 @@ void Nav_ResetPose(uint8_t row, uint8_t col)
 {
     s_cell_to_xy(row, col, &g_pose.x, &g_pose.y);
     Attitude_ZeroYaw();                 /* 摆车时车头须朝地图上方 */
-    s_yaw_off  = NAV_YAW_INIT;
+    /* 2026-12-01: 直读欧拉角模式下 Attitude_ZeroYaw() 是空的(下个 5ms 就被
+       欧拉角覆盖), 必须按当前欧拉角反算基准, 否则 <<q>> 报的朝向与实际差一个
+       euler 值 —— 摆正了也会斜着跑。 */
+    s_yaw_off  = Attitude_WrapPi(NAV_YAW_INIT - g_att.yaw);
     g_pose.yaw = NAV_YAW_INIT;
     s_yaw_t    = NAV_YAW_INIT;
     __disable_irq();
@@ -416,7 +436,7 @@ void Nav_ResetPoseTo(uint8_t row, uint8_t col, float yaw_deg)
     float ya = yaw_deg * 0.0174532925f;
     Nav_ResetPose(row, col);
     __disable_irq();
-    s_yaw_off = ya;
+    s_yaw_off = Attitude_WrapPi(ya - g_att.yaw);
     g_pose.yaw = ya;
     s_yaw_t   = ya;
     __enable_irq();
@@ -431,7 +451,7 @@ void Nav_SetPoseMm(float x_mm, float y_mm, float yaw_deg)
     g_pose.x = x_mm;
     g_pose.y = y_mm;
     Attitude_ZeroYaw();
-    s_yaw_off = ya;
+    s_yaw_off = Attitude_WrapPi(ya - g_att.yaw);
     g_pose.yaw = ya;
     s_yaw_t   = ya;
     s_wpn = 0;  s_wpi = 0;
@@ -524,6 +544,9 @@ void Odom_Update(void)
 
     g_pose.x += (vx * c - vy * s) * 5.0f;       /* 0.005s * 1000mm/m */
     g_pose.y += (vx * s + vy * c) * 5.0f;
+    /* yaw 漂移补偿: 基准每秒再转 s_yaw_trim 弧度 (<<K 度/秒>>) */
+    if (s_yaw_trim != 0.0f)
+        s_yaw_off = Attitude_WrapPi(s_yaw_off + s_yaw_trim * 0.005f);
     g_pose.yaw = Attitude_WrapPi(g_att.yaw + s_yaw_off);
 }
 
@@ -557,6 +580,19 @@ static float s_seg_yaw(float x0, float y0, float x1, float y1)
     float dx = x1 - x0, dy = y1 - y0;
     if (dx * dx + dy * dy < 1.0f) return s_yaw_t;   /* 段长<1mm 保持原航向 */
     return atan2f(dy, dx);
+}
+
+/* 2026-12-01: 算"这一段走完还要拐多少度", 供拐前减速用 */
+static void s_turn_ahead_update(void)
+{
+    s_turn_ahead = 0.0f;
+    if (s_wpi + 1 < s_wpn)
+    {
+        float a1 = atan2f(s_wpy[s_wpi] - s_seg_y0, s_wpx[s_wpi] - s_seg_x0);
+        float a2 = atan2f(s_wpy[s_wpi + 1] - s_wpy[s_wpi],
+                          s_wpx[s_wpi + 1] - s_wpx[s_wpi]);
+        s_turn_ahead = Attitude_WrapPi(a2 - a1);
+    }
 }
 
 /* 推进到下一航点: 新段起点=刚过的航点, 更新段航向 */
@@ -611,6 +647,7 @@ static void s_wp_next(void)
         }
         s_yaw_t = s_yaw_pick(sy);
     }
+    s_turn_ahead_update();
 }
 
 /* 2026-11-30: 到点停车判定。
@@ -670,6 +707,52 @@ void Nav_Update(void)
         else s_yawfz_t0 = 0;
     }
     else s_yawfz_t0 = 0;
+
+    /* ---- 2026-12-01: 三个人为/硬件异常的保护, 一律"停车 + 报 why" ----
+       1) 主循环卡死: 中断还在按最后一帧速度开车, 表现为直接跑飞出场地;
+       2) 欧拉角冻结: ATT_DIRECT_EULER=1 时 yaw 直接取 IMU 欧拉角, 陀螺正常但欧拉角
+          不走时, 原来的 why=5 抓不到, 航向环永远差一个角度 -> 原地一直转;
+       3) 边走边转失控: 平移状态下偏差持续 >60 度, 说明它已经不在跟航向了。 */
+    if (g_nav_state == NAV_RUN)
+    {
+        uint8_t bad = 0;
+
+        if ((uint32_t)(Tick - g_nav_main_beat) > NAV_MAIN_STALL_MS) bad = 8;
+
+        {
+            float de = Attitude_WrapPi(g_att.yaw - s_euler_prev);
+            float dg = g_att.yaw_rate * 0.005f;
+            s_euler_prev = g_att.yaw;
+            if (fabsf(dg) > 0.0025f && fabsf(de) < 0.30f * fabsf(dg))
+            {
+                if (s_eulerstuck_t0 == 0u) s_eulerstuck_t0 = Tick;
+                else if ((uint32_t)(Tick - s_eulerstuck_t0) > NAV_EULERSTUCK_MS) bad = 7;
+            }
+            else s_eulerstuck_t0 = 0;
+        }
+
+        /* 车真在平移(|fb_vx|/|fb_vy| 有量)却一直转不过去 -> 已经不在跟航向了。
+           原地对准阶段 fb_vx/vy 接近 0, 不会被误判。 */
+        if ((fabsf(g_chassis.fb_vx) > 0.02f || fabsf(g_chassis.fb_vy) > 0.02f) &&
+            fabsf(Attitude_WrapPi(s_yaw_t - g_pose.yaw)) > 1.0472f)
+        {
+            if (s_align_bad_t0 == 0u) s_align_bad_t0 = Tick;
+            else if ((uint32_t)(Tick - s_align_bad_t0) > NAV_ALIGN_BAD_MS) bad = 9;
+        }
+        else s_align_bad_t0 = 0;
+
+        if (bad)
+        {
+            Chassis_Hold();
+            s_yawfz_t0 = 0;
+            s_eulerstuck_t0 = 0;
+            s_align_bad_t0 = 0;
+            g_nav_fail_why = bad;
+            g_nav_state = NAV_FAIL;
+            s_turn_ms = 0;
+            return;
+        }
+    }
 
     /* ---- 到点后对准指定朝向 ---- */
     if (g_nav_state == NAV_ALIGN)
@@ -808,7 +891,9 @@ void Nav_Update(void)
     /* G51: 第一段（出启停区）斜向平移 —— 车头不动、不原地转。
        车长 270，转到斜角后包围盒会超出启停区角落，所以这一段保持车头,
        用 vx+vy 合成直接平移出去。后续段恢复正常 mode2。 */
-    if (s_wpi == 1)
+    /* G51 只对航线模式(第一段斜着出启停区)生效。2026-12-01: 单点 <<p>> 反向时
+       第一个航点也在脚下, 以前也被这条锁住车头 -> 倒车 180 度 -> why=9 停车。 */
+    if (s_wpi == 1 && rt_line)
     {
         s_turn_phase = 2;      /* 直接进入平移相 */
         wz = 0.0f;             /* 不转车头 */
@@ -946,6 +1031,10 @@ void Nav_Update(void)
     /* ---- 到点前按距离限速 (减速度 0.8 m/s^2) ---- */
     vlim = sqrtf(2.0f * g_nav_a_dec * d * 0.001f);   /* T: max allowed by braking */
     if (vlim > s_nav_vmax) vlim = s_nav_vmax;
+    /* 2026-12-01: 拐前减速。0.75 m/s 下一段直线 1.3 秒就到了, 等到拐点再拐
+       弧半径 625mm 会直接甩出 400mm 通道; 所以离拐点 350mm 且要拐 >45 度时先压到 0.25。 */
+    if (d < NAV_CORNER_MM && fabsf(s_turn_ahead) > 0.7854f && vlim > NAV_CORNER_V)
+        vlim = NAV_CORNER_V;
     /* G19: S-curve - limit the change of the speed command per 5ms tick */
     {
         float dv = NAV_JERK * 0.005f;                /* 0.02 m/s per tick at J=4 */
@@ -1009,6 +1098,7 @@ static void s_commit(void)
         s_yaw_t = s_yaw_pick(s_seg_yaw(s_wpx[0], s_wpy[0], s_wpx[1], s_wpy[1]));
     else
         s_yaw_t = s_yaw_pick(s_seg_yaw(s_seg_x0, s_seg_y0, s_wpx[0], s_wpy[0]));
+    s_turn_ahead_update();
     g_nav_state = NAV_RUN;
     __enable_irq();
 
@@ -1307,6 +1397,8 @@ static uint8_t s_plan_cells(uint8_t row, uint8_t col)
 {
     int sr, sc, gr, gc, n;
 
+    rt_line = 0;                 /* 2026-12-01: 单点规划不是航线模式 */
+
     s_xy_to_cell(g_pose.x, g_pose.y, &sr, &sc);
     if (!s_find_free(&sr, &sc)) { g_nav_fail_why = 4; g_nav_state = NAV_FAIL; return 0; }
 
@@ -1495,6 +1587,21 @@ uint8_t Nav_PlanToZone(uint8_t kind, uint8_t idx)
     return Nav_PlanToCell(r, c);
 }
 
+void Nav_SetVmax(float v)
+{
+    if (v >= 0.10f && v <= 0.75f) s_nav_vmax = v;
+    printf("# vmax = %.2f m/s\r\n", s_nav_vmax);
+}
+float Nav_GetVmax(void) { return s_nav_vmax; }
+
+void Nav_SetYawTrim(float deg_per_s)
+{
+    if (deg_per_s > -2.0f && deg_per_s < 2.0f)
+        s_yaw_trim = deg_per_s * 0.0174532925f;
+    printf("# yaw trim = %+.3f deg/s\r\n", s_yaw_trim * 57.29578f);
+}
+float Nav_GetYawTrim(void) { return s_yaw_trim * 57.29578f; }
+
 void Nav_PrintInfo(void)
 {
     int r, c;
@@ -1634,17 +1741,37 @@ static const uint8_t *rt_task = 0;   /* 当前路线的任务点表; 0 = 每个点都停车 */
  *     这两条都会让车"跑过任务点不停车"。
  *-----------------------------------------------------------------*/
 
+/* 这条直线段是否整段都落在参考线走廊内。
+   有参考线时才检查: 每 50mm 采一点, 全部要在 ASTAR_GUIDE_BAND 格(125mm)内。
+   没有参考线(单点导航 <<p>>)时一律放行。 */
+static uint8_t s_near_guide(float x0, float y0, float x1, float y1, float lim)
+{
+    int i, n;
+
+    if (!AStar_GuideOn()) return 1u;
+    n = (int)(sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)) / 50.0f) + 1;
+    for (i = 0; i <= n; i++)
+    {
+        float tt = (float)i / (float)n;
+        int r, c;
+        s_xy_to_cell(x0 + (x1 - x0) * tt, y0 + (y1 - y0) * tt, &r, &c);
+        if (AStar_GuideDistMm(r, c) > lim) return 0u;
+    }
+    return 1u;
+}
+
 /* 两点之间能不能一跳到位:
    1) 同轴直连(最优先: 车头不用转)
    2) L 形(两段都安全); 两个拐角都行时选离参考线更近的那个
    3) allow_diag 时再试斜线直连(启停区角落那种口袋地形只能斜着出来)
    成功时把拐角写回 *cx, *cy(不需要拐角时就是终点), 返回 1 */
 static uint8_t s_jump(float x0, float y0, float x1, float y1,
-                      float *cx, float *cy, uint8_t allow_diag)
+                      float *cx, float *cy, uint8_t allow_diag, float allow_mm)
 {
     *cx = x1;
     *cy = y1;
-    if (s_los_axis(x0, y0, x1, y1)) return 1;                 /* 1) 同轴 */
+    if (s_los_axis(x0, y0, x1, y1) && s_near_guide(x0, y0, x1, y1, allow_mm))
+        return 1;                                             /* 1) 同轴 */
 
     {
         uint8_t ok1 = (uint8_t)(s_los_axis(x0, y0, x1, y0) &&
@@ -1662,11 +1789,22 @@ static uint8_t s_jump(float x0, float y0, float x1, float y1,
             else
                 ok2 = 0;
         }
+        /* L 的两条腿都要整段贴着参考线, 否则老老实实走 A*(A* 本身也被限在走廊里):
+           不然会出现 (1937,2050)->(1937,387) 这种抄近路 —— 拐角离轨道只有一格,
+           但那条 1663mm 的竖腿离最近的竖直轨道 138mm, 车就走出谁也没画过的线了。 */
+        /* 有参考线时不用 L 抄近路: L 会在轨道旁边另立一条竖线/横线(实测差 38~138mm)。
+           这段路本来就是"横-竖-横"的直角路径, 沿 A* 的格子走 = 沿轨道走。 */
+        if (AStar_GuideOn()) { ok1 = 0; ok2 = 0; }
+        if (ok1 && !s_near_guide(x0, y0, x1, y0, allow_mm)) ok1 = 0;
+        if (ok1 && !s_near_guide(x1, y0, x1, y1, allow_mm)) ok1 = 0;
+        if (ok2 && !s_near_guide(x0, y0, x0, y1, allow_mm)) ok2 = 0;
+        if (ok2 && !s_near_guide(x0, y1, x1, y1, allow_mm)) ok2 = 0;
         if (ok1) { *cx = x1;  *cy = y0;  return 1; }
         if (ok2) { *cx = x0;  *cy = y1;  return 1; }
     }
 
-    if (allow_diag && s_los(x0, y0, x1, y1)) return 1;        /* 3) 斜线兜底 */
+    /* 3) 斜线兜底: 整段贴线(启停区口袋那两条斜线本来就在参考线上) */
+    if (allow_diag && s_los(x0, y0, x1, y1) && s_near_guide(x0, y0, x1, y1, allow_mm)) return 1;
     return 0;
 }
 
@@ -1716,10 +1854,12 @@ static void s_fold_stub(void)
 
     while (i + 1 < s_tn)
     {
-        float l1 = fabsf(s_tx[i] - s_tx[i - 1]) + fabsf(s_ty[i] - s_ty[i - 1]);
-        float l2 = fabsf(s_tx[i + 1] - s_tx[i]) + fabsf(s_ty[i + 1] - s_ty[i]);
+        float l1 = sqrtf((s_tx[i] - s_tx[i - 1]) * (s_tx[i] - s_tx[i - 1]) +
+                         (s_ty[i] - s_ty[i - 1]) * (s_ty[i] - s_ty[i - 1]));
+        float l2 = sqrtf((s_tx[i + 1] - s_tx[i]) * (s_tx[i + 1] - s_tx[i]) +
+                         (s_ty[i + 1] - s_ty[i]) * (s_ty[i + 1] - s_ty[i]));
 
-        if (!s_ttask[i] && (l1 < 40.0f || l2 < 40.0f) &&
+        if (!s_ttask[i] && (l1 < 50.0f || l2 < 50.0f) &&
             s_los(s_tx[i - 1], s_ty[i - 1], s_tx[i + 1], s_ty[i + 1]))
         {
             uint8_t k;
@@ -1744,6 +1884,7 @@ static void s_line_route_load(void)
     float lim = (float)MAP_N * MAP_CELL_MM;
     float dev_max = 0.0f;
     uint8_t astar_legs = 0;
+    uint8_t offline_legs = 0;
 
     s_load_bad = 0;
     s_tn = 0;
@@ -1798,7 +1939,8 @@ static void s_line_route_load(void)
         /* 1) 同轴 / L 形直连 */
         {
             float jx, jy;
-            if (s_jump(cx, cy, tx, ty, &jx, &jy, 0))
+            if (s_jump(cx, cy, tx, ty, &jx, &jy, 0,
+                       (float)(ASTAR_GUIDE_BAND * MAP_CELL_MM)))
             {
                 if ((fabsf(jx - tx) > 0.5f || fabsf(jy - ty) > 0.5f) &&
                     (s_tn + 1 < NAV_WP_MAX))
@@ -1824,6 +1966,7 @@ static void s_line_route_load(void)
                 if (n > 1)
                 {
                     astar_legs++;
+                    if (g_astar_offline) offline_legs++;   /* 走廊被堵死, 这条是出线绕的 */
                     if (AStar_PathDevMm() > dev_max) dev_max = AStar_PathDevMm();
 
                     for (j = 0; j < n; j++)
@@ -1835,6 +1978,12 @@ static void s_line_route_load(void)
                     }
                     s_px[0] = (int16_t)cx;      /* 段首用真实位姿, 不用格心 */
                     s_py[0] = (int16_t)cy;
+                    for (j = 0; j < n; j++)
+                    {
+                        float d = AStar_GuideDistMm(s_cells[2 * j], s_cells[2 * j + 1]);
+                        if (d > 6000.0f) d = 6000.0f;
+                        s_pdev[j] = (uint8_t)(d / MAP_CELL_MM + 0.5f);
+                    }
 
                     k = 0;
                     while (k < n - 1 && s_tn < NAV_WP_MAX)
@@ -1843,6 +1992,8 @@ static void s_line_route_load(void)
                         int jumped  = 0;
                         float jx = (float)s_px[k + 1];
                         float jy = (float)s_py[k + 1];
+                        float allow_mm = (float)(ASTAR_GUIDE_BAND * MAP_CELL_MM);
+                        uint8_t allow_diag = 1;
 
                         /* 窄走廊入口必须留一个航点, 否则会带着横向误差切内角 */
                         for (j = k + 1; j < n - 1; j++)
@@ -1856,10 +2007,52 @@ static void s_line_route_load(void)
                         /* 从最远点往回退, 找第一个"能一跳过去"的格 */
                         for (m = reached; m > k + 1; m--)
                         {
+                            /* 允许的偏离额度 = 这段 A* 路径自己的最大偏离 + 1 格:
+                               近路不许比它替掉的那段路更远离人画的轨道。
+                               plen 顺便把这小段 A* 路径的长度算出来, 用于判断 L 值不值得。 */
+                            uint8_t devp = s_pdev[k];
+                            int jj;
+                            float plen = 0.0f;
+
+                            for (jj = k; jj <= m; jj++)
+                            {
+                                if (s_pdev[jj] > devp) devp = s_pdev[jj];
+                                if (jj > k)
+                                    plen += fabsf((float)s_px[jj] - (float)s_px[jj - 1]) +
+                                            fabsf((float)s_py[jj] - (float)s_py[jj - 1]);
+                            }
+                            allow_mm = (float)devp * MAP_CELL_MM + MAP_CELL_MM;
+                            if (allow_mm < 50.0f) allow_mm = 50.0f;   /* 下限 2 格: 盖住格心 12.5mm 的量化误差 */
+
+                            /* 这段 A* 路径拐了几次? 直角/L(<=3) 只许同轴跳, 沿格子走;
+                               真是楼梯(>=4 次)才用斜线一步收掉, 免得又回到 9 个碎段。 */
+                            {
+                                int turns = 0;
+                                int pr = 0, pc = 0;
+                                for (jj = k + 1; jj <= m; jj++)
+                                {
+                                    int dr = (int)s_px[jj] - (int)s_px[jj - 1];
+                                    int dc = (int)s_py[jj] - (int)s_py[jj - 1];
+                                    int sr = (dr > 0) - (dr < 0);
+                                    int sc = (dc > 0) - (dc < 0);
+                                    if (jj > k + 1 && (sr != pr || sc != pc)) turns++;
+                                    pr = sr;  pc = sc;
+                                }
+                                allow_diag = (uint8_t)(turns >= 4);
+                            }
+
                             if (s_jump((float)s_px[k], (float)s_py[k],
                                        (float)s_px[m], (float)s_py[m],
-                                       &jx, &jy, 1))
+                                       &jx, &jy, allow_diag, allow_mm))
                             {
+                                if (fabsf(jx - (float)s_px[m]) > 0.5f ||
+                                    fabsf(jy - (float)s_py[m]) > 0.5f)
+                                {
+                                    /* 需要拐角(不是直着过去): 只在真的省路时才用 */
+                                    float slen = fabsf(jx - (float)s_px[k]) + fabsf(jy - (float)s_py[k]) +
+                                                 fabsf((float)s_px[m] - jx) + fabsf((float)s_py[m] - jy);
+                                    if (plen - slen < 150.0f) continue;
+                                }
                                 jumped = 1;
                                 break;
                             }
@@ -1934,8 +2127,8 @@ static void s_line_route_load(void)
     s_fold_short();              /* 去掉 <30mm 的共线碎腿(任务点除外) */
     s_task_valid = 1;            /* 这张任务表交给 s_commit */
 
-    printf("# route%d planned: %d targets -> %d waypoints, %d A* detour(s), worst deviation from reference %.0fmm\r\n",
-           rt_id, rt_n, s_tn, astar_legs, dev_max);
+    printf("# route%d planned: %d targets -> %d waypoints, %d A* detour(s) (%d off-line), worst deviation %.0fmm\r\n",
+           rt_id, rt_n, s_tn, astar_legs, offline_legs, dev_max);
     {
         uint8_t t;
         printf("# route%d task stops (%d):", rt_id, s_tn);
@@ -2073,6 +2266,18 @@ void Nav_RouteStart(uint8_t which)
 
 void Nav_RoutePoll(void)
 {
+    static uint8_t s_fail_printed = 0;
+
+    g_nav_main_beat = Tick;   /* 2026-12-01: 主循环活着的心跳 */
+
+    /* 2026-12-01: 单点规划(<<p>>/<<g>>)没有航线, 失败原因以前不打, 这里补上 */
+    if (g_nav_state == NAV_FAIL && !s_route_on && !s_fail_printed)
+    {
+        s_fail_printed = 1;
+        printf("# nav FAIL  why=%d  (1=IMU失效 2=转向超时 3=规划失败 4=起终点不可规划 5=yaw冻结 7=欧拉角冻结 8=主循环卡死 9=边走边转失控)\r\n",
+               g_nav_fail_why);
+    }
+    if (g_nav_state != NAV_FAIL) s_fail_printed = 0;
     s_leg_report();          /* 2026-11-30: 每段跑完打一行航向/横向统计 */
     if (!s_route_on) return;
 
@@ -2090,6 +2295,13 @@ void Nav_RoutePoll(void)
         if (g_nav_fail_why == 6)
             printf("#   -> stuck at segment tail: t=%.1f fd=%.1f cross=%.1f gate=%.0f\r\n",
                    g_nav_dbg_t, g_nav_dbg_fd, g_nav_dbg_cross, s_cross_gate);
+        if (g_nav_fail_why == 7)
+            printf("#   -> IMU euler frozen: gyro says turning but euler yaw not moving; send <<I>> or power-cycle\r\n");
+        if (g_nav_fail_why == 8)
+            printf("#   -> main loop stalled >%ums (printf/UART/fault); car stopped by the 5ms ISR\r\n",
+                   (unsigned)NAV_MAIN_STALL_MS);
+        if (g_nav_fail_why == 9)
+            printf("#   -> heading never caught up while translating (slip/lock); check wheel contact\r\n");
         return;
     }
     /* 直线模式: 全部航点已在 s_wpx 里连续推进, 这里只等整条路线跑完,

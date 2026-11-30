@@ -86,16 +86,25 @@ extern uint8_t g_nav_manual_wd;
 void    Nav_GetGains(float *kp, float *kd, float *kpy, float *kdy);
 uint8_t Nav_DockCell(uint8_t kind, uint8_t idx, uint8_t *row, uint8_t *col);
 void    Nav_PrintInfo(void);
+/* 2026-12-01: yaw 漂移补偿 (度/秒)。正数 = 基准 yaw 每秒往上加。
+   IMU 静止时 pose_yaw 若以 +0.1 度/秒 爬, 就 <<K -0.1>> 压掉它。 */
+/* 2026-12-01: 巡航速度现场可调 <<V x>> (0.10~0.75 m/s) */
+void    Nav_SetVmax(float v);
+float   Nav_GetVmax(void);
+void    Nav_SetYawTrim(float deg_per_s);
+float   Nav_GetYawTrim(void);
 
 /* 内置路线: <<R 1>> / <<R 2>> 一键跑图, <<R 0>> 停止 */
 /* 转向策略: 0=锁车头永不转 1=只在大角度(>100度)转 2=默认,车头跟随段方向
    3=纯追踪圆弧过渡(不停车、不原地转, 前瞻点引导, 转角大时自动降速) */
 extern uint8_t g_yaw_mode;
 
-/* 失败原因: 1=IMU失效 2=转向超时 3=规划失败 4=起点/终点不可规划 */
+/* 失败原因: 1=IMU失效 2=转向超时 3=规划失败 4=起点/终点不可规划
+   7=欧拉角冻结 8=主循环卡死 9=边走边转失控 */
 /* fail reason: 1=IMU dead 2=turn timeout 3=plan fail 4=bad start/goal
    5=yaw feedback frozen 6=stuck at segment tail (G4) */
 extern volatile uint8_t g_nav_fail_why;
+extern volatile uint32_t g_nav_main_beat;   /* 主循环心跳, 5ms 中断里检查它 */
 extern volatile float   g_nav_dbg_cross, g_nav_dbg_fd, g_nav_dbg_t;  /* G4b diag */
 void    Nav_RouteStart(uint8_t on);
 void    Nav_RoutePoll(void);        /* 主循环调用: 到点后推进下一点 */

@@ -25,6 +25,32 @@ static void chk(int cond, const char *what)
     if (!cond) { printf("FAIL: %s\n", what); s_fail++; }
 }
 
+/* 点到线段距离 / 点到人画折线的距离 */
+static float s_dist_seg(float px, float py, float ax, float ay, float bx, float by)
+{
+    float ex = bx - ax, ey = by - ay;
+    float l2 = ex * ex + ey * ey;
+    float t = 0.0f;
+    if (l2 > 1.0e-3f) t = ((px - ax) * ex + (py - ay) * ey) / l2;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    px -= ax + t * ex;
+    py -= ay + t * ey;
+    return sqrtf(px * px + py * py);
+}
+
+static float s_dist_track(float px, float py)
+{
+    int k;
+    float best = 1.0e9f;
+    for (k = 1; k < NAV_R1_N; k++)
+    {
+        float d = s_dist_seg(px, py, s_r1_x[k - 1], s_r1_y[k - 1], s_r1_x[k], s_r1_y[k]);
+        if (d < best) best = d;
+    }
+    return best;
+}
+
 /* 4 邻域 + 轴对齐校验: 相邻两格必须只在一个轴上差 1 */
 static void check_path(int n, const char *label)
 {
@@ -305,6 +331,20 @@ int main(void)
             printf("blocked route: %d waypoints, samples in blocked cells = %d\n",
                    (int)s_tn, bad2);
             chk(bad2 == 0, "no planned leg may pass through a blocked cell");
+        }
+        /* 绕行也必须贴着人画的轨道(<=40mm) */
+        {
+            int k, bad4 = 0;
+            float worst = 0.0f;
+            for (k = 0; k < (int)s_tn; k++)
+            {
+                float d = s_dist_track(s_tx[k], s_ty[k]);
+                if (d > worst) worst = d;
+                if (d > 40.0f) bad4++;
+            }
+            printf("blocked route: waypoints off the drawn track = %d (worst %.0fmm)\n",
+                   bad4, worst);
+            chk(bad4 == 0, "every waypoint of a reroute must stay on the drawn track");
         }
 
         /* 障碍盖住作业点(1200,400) 时: 装载必须标记降级, 起跑必须被拒绝 */

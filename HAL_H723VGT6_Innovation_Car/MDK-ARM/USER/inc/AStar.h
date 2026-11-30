@@ -60,6 +60,10 @@ float   AStar_PathDevMm(void);             /* 上次 A* 结果对参考线的最大偏离(mm)
    i: 0=最下(y 小) .. 4=最上      j: 0=最左(x 小) .. 4=最右
    注意: 只改了 s_big_block 掩码, 真正生效要重新 Map_Init() (Nav_SetObstacle 里做)。 */
 #define BIG_N   5
+/* 有参考线时 A* 只在参考线两侧这么多格(5 格 = 125mm)内搜索:
+   绕行也顺着人画的轨道绕, 不抄近路切到两条轨道中间的空白里。 */
+#define ASTAR_GUIDE_BAND  5
+extern uint8_t g_astar_offline;   /* 1 = 这次 A* 走出了参考线走廊 */
 uint8_t AStar_SetBigBlock(int i, int j, uint8_t on);   /* 1=成功 0=越界 */
 uint8_t AStar_GetBigBlock(int i, int j);
 void    AStar_ClearBigBlock(void);

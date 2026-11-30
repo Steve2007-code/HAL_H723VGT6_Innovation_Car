@@ -62,7 +62,7 @@ static uint8_t s_need_frame(char cmd)
     case 'v': case 's': case 'd': case 'g': case 'z':
     case 'p': case 'r': case 'k': case 'h': case 'c': case 'w':
     case 'f': case 'R': case 'y': case 'q': case 'a': case 'G': case 'A': case 'T':
-    case 'D': case 'S': case 'M': case 'X': case 'I': case 'O':
+    case 'D': case 'S': case 'M': case 'X': case 'I': case 'O': case 'K': case 'V':
         return 1;
     }
     return 0;
@@ -125,6 +125,8 @@ static void s_help(void)
     printf(" M E                强制重新请求使能 4340 (yaw 不动的恢复手段)\r\n");
     printf(" M S                中止自动流程(放料/卸料/夹取都停)\r\n");
     printf("   例: <<M A 3000 6000>>  <<M Y 90>>  <<M Y 40 120>>  <<M Q>>\r\n");
+    printf(" V <m/s>            cruise speed 0.10~0.75 (default 0.75)\r\n");
+    printf(" K <deg/s>          yaw drift trim: datum yaw += x deg/s (cancel IMU drift)\r\n");
     printf(" ---- 5x5 big cell obstacle ----\r\n");
     printf(" O i j [0]          block / clear big cell (i=0 bottom..4 top, j=0 left..4 right)\r\n");
     printf(" O                  show 5x5 mask;     O c = clear all\r\n");
@@ -203,6 +205,11 @@ static void s_exec(char *ln, uint8_t framed)
     {
         int r = s_atoi(&p);
         int c = s_atoi(&p);
+        if (Nav_RouteBusy())
+        {
+            Nav_RouteStart(0);      /* 2026-12-01: 先停掉正在跑的航线, 免得两套路点互相顶 */
+            printf("# (route stopped by plan cmd)\r\n");
+        }
         if (Nav_PlanToCell((uint8_t)r, (uint8_t)c))
             printf("# plan ok  wp=%d  state=%d\r\n", g_nav_wp_total, g_nav_state);
         else
@@ -214,6 +221,11 @@ static void s_exec(char *ln, uint8_t framed)
     {
         float x = s_atof(&p);
         float y = s_atof(&p);
+        if (Nav_RouteBusy())
+        {
+            Nav_RouteStart(0);      /* 2026-12-01: 先停掉正在跑的航线, 免得两套路点互相顶 */
+            printf("# (route stopped by plan cmd)\r\n");
+        }
         if (Nav_PlanToMm(x, y))
             printf("# plan to (%.0f, %.0f) ok  wp=%d  state=%d\r\n", x, y, g_nav_wp_total, g_nav_state);
         else
@@ -427,6 +439,24 @@ static void s_exec(char *ln, uint8_t framed)
     {
         int on = s_atoi(&p);
         Nav_RouteStart((uint8_t)(on > 0 ? on : 0));   /* 1/2 选路线, 0 停 */
+        break;
+    }
+
+    case 'V':
+    {
+        char *q = p;
+        while (*q == ' ' || *q == ',') q++;
+        if (*q == 0) printf("# vmax = %.2f m/s  (<<V x>>)\r\n", Nav_GetVmax());
+        else         Nav_SetVmax(s_atof(&p));
+        break;
+    }
+
+    case 'K':
+    {
+        char *q = p;
+        while (*q == ' ' || *q == ',') q++;
+        if (*q == 0) printf("# yaw trim = %+.3f deg/s  (<<K x>>)\r\n", Nav_GetYawTrim());
+        else         Nav_SetYawTrim(s_atof(&p));
         break;
     }
 
