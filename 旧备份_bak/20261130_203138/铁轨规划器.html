@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>铁轨规划器（独立版）</title>
+<style>
+  html,body{margin:0;height:100%;background:#14141e;color:#e6e6f0;
+    font-family:"Microsoft YaHei",sans-serif;overflow:hidden;user-select:none}
+  #wrap{display:flex;height:100%}
+  #stage{flex:1;position:relative;overflow:hidden}
+  canvas{display:block;cursor:crosshair}
+  #side{width:340px;background:#1c1c28;border-left:1px solid #33334a;
+    padding:12px;box-sizing:border-box;overflow-y:auto}
+  h2{font-size:13px;color:#8a8aa0;margin:14px 0 8px;font-weight:600}
+  button{background:#2a2a3a;color:#e6e6f0;border:1px solid #3a3a50;
+    padding:6px 10px;border-radius:4px;cursor:pointer;font-size:12px}
+  button:hover{background:#34344a}
+  textarea{width:100%;height:250px;background:#0f0f18;color:#9fe0a0;
+    border:1px solid #33334a;font-family:Consolas,monospace;font-size:11px;
+    padding:6px;box-sizing:border-box;resize:vertical}
+  .tip{font-size:11px;color:#7a7a95;line-height:1.8;margin-top:8px}
+  .kv{font-size:12px;margin:4px 0;color:#b8b8cc}
+  .kv b{color:#e6e6f0}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="side">
+    <h2>操作</h2>
+    <div class="tip">
+      <b>左键</b> 加航点（单击）<br>
+      <b>右键单击</b> 删除最近点<br>
+      <b>右键拖动 / 中键拖动</b> 平移画面<br>
+      <b>滚轮</b> 缩放　<b>Ctrl+Z</b> 撤销　<b>Delete</b> 清空
+    </div>
+
+    <h2>统计</h2>
+    <div class="kv">航点：<b id="nPts">0</b></div>
+    <div class="kv">拐点 &lt;&lt;p&gt;&gt;：<b id="nP">0</b>　途经 &lt;&lt;n&gt;&gt;：<b id="nN">0</b></div>
+    <div class="kv">总长：<b id="nLen">0</b> mm</div>
+
+    <h2>选项</h2>
+    <div class="tip">
+      <label><input type="checkbox" id="snap" checked> 吸附 25mm 网格</label><br>
+      <label><input type="checkbox" id="close"> 首尾闭合</label><br>
+      <label><input type="checkbox" id="showCar" checked> 显示车体投影</label>
+    </div>
+
+    <h2>导出</h2>
+    <button id="btnExp">生成命令</button>
+    <button id="btnCopy" style="margin-left:6px">复制</button>
+    <textarea id="out" spellcheck="false"></textarea>
+    <div class="tip">
+      拐点(前后夹角&gt;15°)→ <b>&lt;&lt;p&gt;&gt;</b> 停车转向；直线点 → <b>&lt;&lt;n&gt;&gt;</b> 不停车。
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= 地图 48x48 / 50mm ================= */
+const MAP = [
+"000000000000000000001111111100000000000000222222",
+"000000000000000000000111111000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000000000000000000000000000000000000000000",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000111111111111000000000000222222",
+"000000000000000000111111111111000000000000222222",
+"000000000000000000111111111111000000000000222222"
+];
+const N = 48, MAP_MM = 2400, CELL = MAP_MM / N;
+const CAR_L = 270, CAR_W = 290;
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let Wpx = 0, Hpx = 0;
+let view = { x: 0, y: 0, z: 1 };
+const PAD = 10;
+
+let pts = [];
+let hoverW = null;
+let panning = false, panLast = null;
+let rBtn = null, rMoved = 0;
+let segStart = null, segNow = null;   /* G61: 正在拖的线段 */
+
+function resize(){
+  const r = document.getElementById('stage').getBoundingClientRect();
+  Wpx = Math.max(320, r.width); Hpx = Math.max(320, r.height);
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Wpx * dpr; cv.height = Hpx * dpr;
+  cv.style.width = Wpx + 'px'; cv.style.height = Hpx + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fit(); draw();
+}
+function fit(){
+  const aw = Wpx - PAD * 2, ah = Hpx - PAD * 2;
+  view.z = Math.min(aw / MAP_MM, ah / MAP_MM);
+  view.x = (Wpx - MAP_MM * view.z) / 2;
+  view.y = (Hpx - MAP_MM * view.z) / 2;
+}
+const S = () => view.z;
+const sx = x => view.x + x * S();
+const sy = y => view.y + (MAP_MM - y) * S();
+const toWorld = (px, py) => ({ x: (px - view.x) / S(), y: MAP_MM - (py - view.y) / S() });
+
+const COL = { '0':'#e9e9ef','1':'#c9b98a','2':'#3050e0','3':'#d8d8e2','4':'#f0a040','5':'#3fc060' };
+
+/* 车体是否压到障碍（采样车体矩形内若干点） */
+function carHit(cx, cy, hd){
+  const hl = CAR_L/2, hw = CAR_W/2, cs = Math.cos(hd), sn = Math.sin(hd);
+  for (let a = -hl; a <= hl + 1; a += 30){
+    for (let b = -hw; b <= hw + 1; b += 30){
+      const wx = cx + a*cs - b*sn, wy = cy + a*sn + b*cs;
+      if (wx < 0 || wx > MAP_MM || wy < 0 || wy > MAP_MM) return true;
+      const c = Math.floor(wx / CELL), r = N - 1 - Math.floor(wy / CELL);
+      if (r < 0 || r >= N || c < 0 || c >= N) return true;
+      const k = MAP[r][c];
+      if (k === '1' || k === '3' || k === '4' || k === '5') return true;
+    }
+  }
+  return false;
+}
+
+/* ---------- 车体投影 ---------- */
+function drawCar(cx, cy, hd, color){
+  const hl = CAR_L/2, hw = CAR_W/2, cs = Math.cos(hd), sn = Math.sin(hd);
+  const P = [[-hl,-hw],[hl,-hw],[hl,hw],[-hl,hw]].map(([a,b]) =>
+    [sx(cx + a*cs - b*sn), sy(cy + a*sn + b*cs)]);
+  ctx.beginPath();
+  P.forEach((p,i)=> i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));
+  ctx.closePath();
+  ctx.fillStyle = color; ctx.fill();
+  ctx.strokeStyle = color.replace(/,[\d.]*\)$/, ',0.95)');
+  ctx.lineWidth = 1.2; ctx.stroke();
+}
+
+function draw(){
+  ctx.fillStyle = '#14141e'; ctx.fillRect(0, 0, Wpx, Hpx);
+
+  for (let r = 0; r < N; r++){
+    for (let c = 0; c < N; c++){
+      const x0 = sx(c*CELL), y0 = sy((N-r)*CELL), w = CELL*S();
+      ctx.fillStyle = COL[MAP[r][c]] || '#e9e9ef';
+      ctx.fillRect(x0, y0, w+0.5, w+0.5);
+    }
+  }
+  ctx.strokeStyle='rgba(60,60,80,.30)'; ctx.lineWidth=1; ctx.beginPath();
+  for (let i=0;i<=N;i++){
+    const x=sx(i*CELL), y=sy(i*CELL);
+    ctx.moveTo(x, sy(0)); ctx.lineTo(x, sy(MAP_MM));
+    ctx.moveTo(sx(0), y); ctx.lineTo(sx(MAP_MM), y);
+  }
+  ctx.stroke();
+
+  const showCar = document.getElementById('showCar').checked;
+  for (let i = 1; i < pts.length; i++){
+    const a = pts[i-1], b = pts[i];
+    ctx.beginPath(); ctx.moveTo(sx(a.x),sy(a.y)); ctx.lineTo(sx(b.x),sy(b.y));
+    ctx.strokeStyle='#e03030'; ctx.lineWidth=2.5; ctx.stroke();
+
+
+  }
+  if (pts.length > 2 && document.getElementById('close').checked){
+    const a = pts[pts.length-1], b = pts[0];
+    ctx.beginPath(); ctx.moveTo(sx(a.x),sy(a.y)); ctx.lineTo(sx(b.x),sy(b.y));
+    ctx.strokeStyle='rgba(224,48,48,.5)'; ctx.setLineDash([6,5]); ctx.stroke(); ctx.setLineDash([]);
+
+  }
+
+  pts.forEach((p, i) => {
+    const X=sx(p.x), Y=sy(p.y), corner=isCorner(i);
+    ctx.beginPath(); ctx.arc(X,Y,6,0,7);
+    ctx.fillStyle = corner ? '#ff8f1f' : '#2f6fd0'; ctx.fill();
+    ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(String(i+1), X, Y+0.5);
+  });
+
+  /* G61: 正在拖的段预览 */
+  if (segStart && segNow){
+    ctx.beginPath();
+    ctx.moveTo(sx(segStart.x), sy(segStart.y));
+    ctx.lineTo(sx(segNow.x), sy(segNow.y));
+    ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2;
+    ctx.setLineDash([8,6]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#ffd24a';
+    ctx.beginPath(); ctx.arc(sx(segStart.x), sy(segStart.y), 4, 0, 7); ctx.fill();
+  }
+
+  if (hoverW && hoverW.x>=0 && hoverW.x<=MAP_MM && hoverW.y>=0 && hoverW.y<=MAP_MM){
+    const CX=sx(hoverW.x), CY=sy(hoverW.y);
+    ctx.strokeStyle='rgba(0,0,0,0.65)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(CX,0); ctx.lineTo(CX,Hpx);
+    ctx.moveTo(0,CY); ctx.lineTo(Wpx,CY); ctx.stroke();
+
+    /* G60: 车体投影跟着鼠标浮动，压障碍变红 */
+    if (document.getElementById('showCar').checked){
+      const bad = carHit(hoverW.x, hoverW.y, Math.PI/2);
+      drawCar(hoverW.x, hoverW.y, Math.PI/2,
+              bad ? 'rgba(240,48,48,0.30)' : 'rgba(90,160,255,0.26)');
+    }
+  }
+  ctx.textAlign='left'; ctx.textBaseline='top';
+  if (hoverW){
+    ctx.fillStyle='#8a8aa0'; ctx.font='12px Consolas';
+    ctx.fillText('(' + Math.round(hoverW.x) + ', ' + Math.round(hoverW.y) + ') mm', 10, 8);
+  }
+  ctx.fillStyle='rgba(150,150,190,.85)'; ctx.font='11px Consolas';
+  ctx.fillText('view x=' + view.x.toFixed(0) + ' y=' + view.y.toFixed(0)
+             + ' z=' + view.z.toFixed(3) + '  W=' + Wpx + ' H=' + Hpx, 10, 24);
+}
+
+function snapPt(w){
+  let x = w.x, y = w.y;
+  if (document.getElementById('snap').checked){
+    x = Math.round(x/25)*25; y = Math.round(y/25)*25;
+  }
+  return { x: Math.max(0, Math.min(MAP_MM, x)),
+           y: Math.max(0, Math.min(MAP_MM, y)) };
+}
+
+function isCorner(i){
+  if (pts.length < 3) return true;
+  const close = document.getElementById('close').checked;
+  const get = j => pts[(j + pts.length) % pts.length];
+  if (!close && (i===0 || i===pts.length-1)) return true;
+  const a=get(i-1), b=get(i), c=get(i+1);
+  const d1=Math.atan2(b.y-a.y,b.x-a.x), d2=Math.atan2(c.y-b.y,c.x-b.x);
+  let dd=Math.abs(((d2-d1)%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI);
+  return (Math.PI-dd) > 15*Math.PI/180;
+}
+
+/* ---------- 交互 ---------- */
+function evPos(e){
+  const b = cv.getBoundingClientRect();
+  return { px: e.clientX - b.left, py: e.clientY - b.top };
+}
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('auxclick', e => { if(e.button===1) e.preventDefault(); });
+
+cv.addEventListener('mousedown', e => {
+  const p = evPos(e);
+  if (e.button === 1){ e.preventDefault(); panning=true; panLast={x:p.px,y:p.py}; cv.style.cursor='grabbing'; return; }
+  if (e.button === 2){ rBtn={x:p.px,y:p.py}; rMoved=0; return; }
+  if (e.button !== 0) return;
+  if (rBtn) return;
+  /* G61: 按下左键 = 开始画一段 */
+  const w = toWorld(p.px, p.py);
+  segStart = snapPt(w); segNow = { x:segStart.x, y:segStart.y };
+  draw();
+});
+
+cv.addEventListener('mousemove', e => {
+  const p = evPos(e), w = toWorld(p.px, p.py);
+  hoverW = w;
+
+  if (panning && panLast){
+    view.x += p.px - panLast.x;
+    view.y += p.py - panLast.y;
+    panLast = {x:p.px, y:p.py};
+    view.x = Math.max(-3000, Math.min(3000, view.x));
+    view.y = Math.max(-3000, Math.min(3000, view.y));
+    if (!isFinite(view.x) || !isFinite(view.y)) { fit(); }
+    draw(); return;
+  }
+  if (segStart){
+    segNow = snapPt(w);
+    draw(); return;
+  }
+  if (rBtn){
+    const dx = p.px - rBtn.x, dy = p.py - rBtn.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3){
+      rMoved += Math.abs(dx) + Math.abs(dy);
+      view.x += dx; view.y += dy;
+      view.x = Math.max(-3000, Math.min(3000, view.x));
+      view.y = Math.max(-3000, Math.min(3000, view.y));
+      rBtn.x = p.px; rBtn.y = p.py;
+      cv.style.cursor = 'grabbing';
+      draw(); return;
+    }
+  }
+  draw();
+});
+
+cv.addEventListener('mouseup', e => {
+  if (e.button === 0 && segStart && segNow){
+    const d = Math.hypot(segNow.x-segStart.x, segNow.y-segStart.y);
+    if (d >= 20){
+      /* 若与上一段终点重合，不重复加起点 */
+      const last = pts[pts.length-1];
+      if (!last || Math.hypot(last.x-segStart.x, last.y-segStart.y) > 12){
+        pts.push({ x:segStart.x, y:segStart.y });
+      }
+      pts.push({ x:segNow.x, y:segNow.y });
+      redraw();
+    }
+    segStart = null; segNow = null; draw();
+    return;
+  }
+  if (e.button === 1){ panning=false; panLast=null; cv.style.cursor='crosshair'; return; }
+  if (e.button === 2 && rBtn){
+    if (rMoved < 4){
+      const w = toWorld(rBtn.x, rBtn.y);
+      let bi=-1, bd=1e9;
+      pts.forEach((q,i)=>{ const d=Math.hypot(q.x-w.x,q.y-w.y); if(d<bd){bd=d;bi=i;} });
+      if (bi>=0 && bd*S() < 12){ pts.splice(bi,1); redraw(); }
+    }
+    rBtn = null; cv.style.cursor='crosshair'; draw(); return;
+  }
+});
+cv.addEventListener('mouseleave', () => { hoverW=null; draw(); });
+
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const p = evPos(e), w = toWorld(p.px, p.py);
+  view.z = Math.max(0.3, Math.min(20, view.z * (e.deltaY < 0 ? 1.15 : 1/1.15)));
+  view.x = p.px - w.x * S();
+  view.y = p.py - (MAP_MM - w.y) * S();
+  draw();
+}, { passive: false });
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Delete'){ pts=[]; redraw(); }
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ pts.pop(); redraw(); }
+});
+
+function redraw(){
+  let np=0, nn=0, len=0;
+  for (let i=0;i<pts.length;i++){
+    if (isCorner(i)) np++; else nn++;
+    if (i>0) len += Math.hypot(pts[i].x-pts[i-1].x, pts[i].y-pts[i-1].y);
+  }
+  if (pts.length>2 && document.getElementById('close').checked)
+    len += Math.hypot(pts[0].x-pts[pts.length-1].x, pts[0].y-pts[pts.length-1].y);
+  document.getElementById('nPts').textContent = pts.length;
+  document.getElementById('nP').textContent = np;
+  document.getElementById('nN').textContent = nn;
+  document.getElementById('nLen').textContent = Math.round(len);
+  draw();
+}
+
+document.getElementById('btnExp').onclick = () => {
+  if (pts.length < 2){ alert('至少两个点'); return; }
+  const L = [`# 铁轨  共 ${pts.length} 点`];
+  L.push(`<<q ${Math.round(pts[0].x)} ${Math.round(pts[0].y)} 90>>`);
+  for (let i=0;i<pts.length;i++){
+    const cmd = isCorner(i) ? 'p' : 'n';
+    L.push(`<<${cmd} ${Math.round(pts[i].x)} ${Math.round(pts[i].y)}>>`);
+  }
+  document.getElementById('out').value = L.join('\n');
+};
+
+document.getElementById('btnCopy').onclick = () => {
+  const t = document.getElementById('out');
+  if (!t.value){ alert('先生成'); return; }
+  t.select();
+  navigator.clipboard?.writeText(t.value).then(()=>alert('已复制'),
+    ()=>{ document.execCommand('copy'); alert('已复制'); });
+};
+
+document.getElementById('close').onchange = () => redraw();
+document.getElementById('showCar').onchange = () => draw();
+
+window.addEventListener('resize', resize);
+resize();
+</script>
+</body>
+</html>

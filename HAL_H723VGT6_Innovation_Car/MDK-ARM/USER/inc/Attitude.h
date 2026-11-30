@@ -11,6 +11,8 @@
 
 #define ATT_PI            3.14159265f
 #define ATT_2PI           6.28318531f
+/* G68: 1 = yaw 直接读 IMU 欧拉角（不积分，推荐）；0 = 积分+欧拉校正 */
+#define ATT_DIRECT_EULER   1
 #define ATT_LPF           0.50f         /* 角速度一阶低通系数 (200Hz 下约 20Hz) */
 #define ATT_USE_EULER     1           /* 1 = 用欧拉角慢速修正积分漂移 (先实测哪个字段是 yaw) */
 #define ATT_EULER_FIELD   1           /* 0/1/2 对应 Euler_f_pitch / Euler_f_yaw / Euler_f_roll */

@@ -112,6 +112,7 @@ void Attitude_Update(void)
        FDCAN3 1Mbps 下两帧只占约 0.2ms, 负载无忧。 */
     Red_DM_IMU_EulerData();
     Red_DM_IMU_GyroData();
+    Red_DM_IMU_accData();          /* G35: 请求加速度帧(±235.2 m/s^2)，先只观测 */
     g_att.online = 1;
 
     /* ---- 采样 ---- */
@@ -189,7 +190,11 @@ void Attitude_Update(void)
     g_att.yaw_rate += ATT_LPF * (gz - g_att.yaw_rate);
 
     /* ---- 积分 ---- */
+#if ATT_DIRECT_EULER
+    g_att.yaw = Attitude_WrapPi(g_att.euler[ATT_EULER_FIELD] * ATT_PI / 180.0f);
+#else
     g_att.yaw = Attitude_WrapPi(g_att.yaw + g_att.yaw_rate * 0.005f);
+#endif
 
     /* ---- 在线修正零偏: 只要角速度接近零就学, 不再要求 NAV_IDLE ----
        原条件带 g_nav_state == NAV_IDLE, 导致行驶中零偏无法收敛 ->
@@ -200,10 +205,12 @@ void Attitude_Update(void)
 
 #if ATT_USE_EULER
     /* 慢速修正: 仅在几乎静止时拉向欧拉角, 避免积分长期漂移 */
+#if !ATT_DIRECT_EULER
     if (fabsf(g_att.yaw_rate) < 0.05f)
     {
         g_att.yaw = Attitude_WrapPi(g_att.yaw + 0.02f * Attitude_WrapPi(g_att.euler[ATT_EULER_FIELD] * ATT_PI / 180.0f - g_att.yaw));
     }
+#endif
 #endif
 }
 

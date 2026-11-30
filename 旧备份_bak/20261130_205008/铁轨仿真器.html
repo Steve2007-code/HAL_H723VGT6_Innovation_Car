@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>铁轨跟随 + 任务流 仿真器</title>
+<style>
+  html,body{margin:0;height:100%;background:#14141e;color:#e6e6f0;
+    font-family:"Microsoft YaHei",sans-serif;overflow:hidden}
+  #wrap{display:flex;height:100%}
+  #stage{flex:1;position:relative;overflow:hidden}
+  canvas{display:block}
+  #side{width:370px;background:#1c1c28;border-left:1px solid #33334a;
+    padding:12px;box-sizing:border-box;overflow-y:auto}
+  h2{font-size:13px;color:#8a8aa0;margin:14px 0 8px;font-weight:600}
+  button{background:#2a2a3a;color:#e6e6f0;border:1px solid #3a3a50;
+    padding:6px 10px;border-radius:4px;cursor:pointer;font-size:12px}
+  button:hover{background:#34344a}
+  button.on{background:#2f6fd0;border-color:#4a8ae8}
+  button.go{background:#2f6fd0;border-color:#4a8ae8}
+  button.danger{color:#ff8080}
+  textarea{width:100%;height:150px;background:#0f0f18;color:#9fe0a0;
+    border:1px solid #33334a;font-family:Consolas,monospace;font-size:11px;
+    padding:6px;box-sizing:border-box;resize:vertical}
+  .tip{font-size:11px;color:#7a7a95;line-height:1.8;margin-top:8px}
+  .kv{font-size:12px;margin:4px 0;color:#b8b8cc}
+  .kv b{color:#e6e6f0}
+  .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+  .taskRow{display:flex;align-items:center;gap:4px;background:#23233a;
+    border:1px solid #34344a;border-radius:4px;padding:3px 6px;margin:3px 0;font-size:12px}
+  .taskRow .idx{width:16px;color:#8a8aa0}
+  .taskRow .nm{flex:1;font-weight:600}
+  .taskRow button{padding:1px 5px;font-size:11px}
+  .typeBtn{padding:3px 7px;font-size:11px;margin:2px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="side">
+    <h2>模式</h2>
+    <div>
+      <button id="mView" class="on">查看</button>
+      <button id="mTask">标任务点</button>
+    </div>
+
+    <h2>任务点类型</h2>
+    <div id="typeRow"></div>
+
+    <h2>任务流（按顺序执行）</h2>
+    <div id="taskList"><div class="tip">点「标任务点」后在地图上点</div></div>
+    <div style="margin-top:6px">
+      <button id="btnClearTasks" class="danger">清空任务流</button>
+      <button id="btnExpTasks" style="margin-left:6px">导出任务流</button>
+      <button id="btnImpTasks" style="margin-left:6px">导入任务流</button>
+    </div>
+
+    <h2>仿真</h2>
+    <button id="btnRun" class="go">开始执行</button>
+    <button id="btnStep" style="margin-left:6px">单步</button>
+    <button id="btnReset" style="margin-left:6px">重置</button>
+
+    <h2>状态</h2>
+    <div class="kv">模式：<span id="stMode" class="badge" style="background:#2f6fd0">TRACK</span></div>
+    <div class="kv">任务：<b id="stTask">-</b></div>
+    <div class="kv">已走：<b id="stLen">0</b> mm</div>
+    <div class="kv">循迹：<b id="stTrack">0</b> mm　重规划：<b id="stReplan">0</b> mm</div>
+    <div class="kv">触发重规划：<b id="stCnt">0</b> 次</div>
+
+    <h2>导出</h2>
+    <textarea id="out" spellcheck="false"></textarea>
+
+    <div class="tip">
+      绿=循迹　橙=A* 绕行　红虚线=铁轨　圆点=任务点<br>
+      走到任务点会停车（状态显示 EXEC），停 0.6s 后继续。
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= 地图 ================= */
+const MAP = [
+"000000000000000000001111111100000000000000222222",
+"000000000000000000000111111000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000000000000000000000000000000000000000000",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000111111111111000000000000222222",
+"000000000000000000111111111111000000000000222222",
+"000000000000000000111111111111000000000000222222"
+];
+const N = 48, MAP_MM = 2400, CELL = MAP_MM / N;
+const CAR_L = 270, CAR_W = 290;
+
+/* 铁轨（田字 7 段） */
+const RAIL = [
+  { a:{x:2250,y:150},  b:{x:2075,y:400}  },
+  { a:{x:2075,y:400},  b:{x:2075,y:2050} },
+  { a:{x:2075,y:2050}, b:{x:350,y:2050}  },
+  { a:{x:350,y:2050},  b:{x:350,y:400}   },
+  { a:{x:350,y:400},   b:{x:2075,y:400}  },
+  { a:{x:1200,y:2050}, b:{x:1200,y:400}  },
+  { a:{x:350,y:1225},  b:{x:2075,y:1225} }
+];
+
+const TTYPE = {
+  start: { name:'启停区', color:'#3050e0' },
+  grab:  { name:'夹取',   color:'#e0a000' },
+  rough: { name:'初加工', color:'#7a4fd0' },
+  stage: { name:'暂存',   color:'#2fa84f' },
+  scan:  { name:'扫码',   color:'#00b5c8' }
+};
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let Wpx = 0, Hpx = 0;
+let view = { x: 0, y: 0, z: 1 };
+const PAD = 10;
+
+let mode = 'view', curType = 'grab';
+let tasks = [
+  { x:2250, y:150,  type:'start' },
+  { x:2075, y:1225, type:'scan'  },
+  { x:1200, y:2050, type:'grab'  },
+  { x:1200, y:400,  type:'rough' },
+  { x:350,  y:1225, type:'stage' },
+  { x:1200, y:2050, type:'grab'  },
+  { x:1200, y:400,  type:'rough' },
+  { x:350,  y:1225, type:'stage' },
+  { x:2250, y:150,  type:'start' }
+];
+let hoverW = null;
+
+const S = () => view.z;
+const sx = x => view.x + x * S();
+const sy = y => view.y + (MAP_MM - y) * S();
+const toWorld = (px, py) => ({ x: (px - view.x) / S(), y: MAP_MM - (py - view.y) / S() });
+const COL = { '0':'#e9e9ef','1':'#c9b98a','2':'#3050e0','3':'#d8d8e2','4':'#f0a040','5':'#3fc060' };
+
+function resize(){
+  const r = document.getElementById('stage').getBoundingClientRect();
+  Wpx = Math.max(320, r.width); Hpx = Math.max(320, r.height);
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Wpx*dpr; cv.height = Hpx*dpr;
+  cv.style.width = Wpx+'px'; cv.style.height = Hpx+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  fit(); draw();
+}
+function fit(){
+  const aw = Wpx-PAD*2, ah = Hpx-PAD*2;
+  view.z = Math.min(aw/MAP_MM, ah/MAP_MM);
+  view.x = (Wpx - MAP_MM*view.z)/2;
+  view.y = (Hpx - MAP_MM*view.z)/2;
+}
+
+/* ================= 地图查询 ================= */
+const xy2cell=(x,y)=>({ r:Math.max(0,Math.min(N-1,N-1-Math.floor(y/CELL))),
+                        c:Math.max(0,Math.min(N-1,Math.floor(x/CELL))) });
+const cell2xy=(r,c)=>({ x:(c+0.5)*CELL, y:(N-1-r+0.5)*CELL });
+const isBlocked=k=>(k==='1'||k==='3'||k==='4'||k==='5');
+function blockedAt(x,y){
+  if(x<0||x>MAP_MM||y<0||y>MAP_MM) return true;
+  const q=xy2cell(x,y); return isBlocked(MAP[q.r][q.c]);
+}
+
+/* ================= A* ================= */
+function astar(sx0,sy0,gx0,gy0){
+  const s=xy2cell(sx0,sy0), g=xy2cell(gx0,gy0);
+  if(blockedAt(gx0,gy0)) return null;
+  const INF=1e9, G=new Float64Array(N*N).fill(INF), P=new Int32Array(N*N).fill(-1);
+  const idx=(r,c)=>r*N+c, DIR=[[1,0],[-1,0],[0,1],[0,-1]];
+  G[idx(s.r,s.c)]=0;
+  const open=[[Math.abs(s.r-g.r)+Math.abs(s.c-g.c), s.r, s.c]];
+  while(open.length){
+    open.sort((a,b)=>a[0]-b[0]);
+    const [,r,c]=open.shift(), gi=idx(r,c);
+    if(r===g.r&&c===g.c) break;
+    for(const [dr,dc] of DIR){
+      const nr=r+dr,nc=c+dc;
+      if(nr<0||nr>=N||nc<0||nc>=N||isBlocked(MAP[nr][nc])) continue;
+      const ng=G[gi]+1, ni=idx(nr,nc);
+      if(ng<G[ni]){ G[ni]=ng; P[ni]=gi; open.push([ng+Math.abs(nr-g.r)+Math.abs(nc-g.c),nr,nc]); }
+    }
+  }
+  if(G[idx(g.r,g.c)]>=INF) return null;
+  const path=[]; let cur=idx(g.r,g.c);
+  while(cur!==-1){ path.push(cur); cur=P[cur]; }
+  return path.reverse().map(i=>cell2xy(Math.floor(i/N), i%N));
+}
+
+/* ================= 任务流执行 ================= */
+const ST = { TRACK:'TRACK', REPLAN:'REPLAN', EXEC:'EXEC' };
+let sim = null;
+function makeSim(){
+  return {
+    taskIdx: 0,            // 当前第几个任务
+    pos: {x:RAIL[0].a.x, y:RAIL[0].a.y},
+    mode: ST.TRACK,
+    railSeg: 0,            // 当前在铁轨的第几段（循迹用）
+    trackPath:[{x:RAIL[0].a.x, y:RAIL[0].a.y}],
+    replanPath:[],
+    totalLen:0, trackLen:0, replanLen:0, replanCnt:0,
+    plan:null, planIdx:0,
+    execT:0,               // EXEC 停留计时
+    done:false, timer:null,
+    /* 当前目标：任务点 */
+    target: tasks.length ? {...tasks[0]} : null
+  };
+}
+function reset(){
+  if(sim && sim.timer) clearInterval(sim.timer);
+  sim = makeSim(); updateHUD(); draw();
+}
+
+/* 找到铁轨上离某点最近的航点（用于从启停区走到铁轨） */
+function nearestRailPoint(p){
+  let best=null, bd=1e18;
+  RAIL.forEach(sg=>{
+    [[sg.a,'a'],[sg.b,'b']].forEach(([q])=>{
+      const d=Math.hypot(q.x-p.x, q.y-p.y);
+      if(d<bd){ bd=d; best={x:q.x,y:q.y}; }
+    });
+  });
+  return best;
+}
+
+/* 一段直线是否可走 */
+function segFree(a,b){
+  const d=Math.hypot(b.x-a.x,b.y-a.y), n=Math.max(1,Math.ceil(d/20));
+  for(let i=0;i<=n;i++){
+    const t=i/n;
+    if(blockedAt(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t)) return false;
+  }
+  return true;
+}
+
+/* 前进到某点（25mm 一步） */
+function advanceTo(p){
+  const dx=p.x-sim.pos.x, dy=p.y-sim.pos.y;
+  const d=Math.hypot(dx,dy);
+  if(d<1) return true;
+  const stepd=Math.min(25,d);
+  sim.pos={x:sim.pos.x+dx/d*stepd, y:sim.pos.y+dy/d*stepd};
+  sim.trackPath.push({...sim.pos});
+  sim.trackLen+=stepd; sim.totalLen+=stepd;
+  if(d<=25){
+    sim.pos={x:p.x,y:p.y};
+    sim.trackPath[sim.trackPath.length-1]={x:p.x,y:p.y};
+    return true;
+  }
+  return false;
+}
+
+function step(){
+  if(sim.done || !sim.target){ sim.done=true; updateHUD(); return; }
+  const tgt=sim.target;
+
+  /* EXEC：到任务点停车执行 */
+  if(sim.mode===ST.EXEC){
+    sim.execT += 16;
+    if(sim.execT>600){
+      sim.mode=ST.TRACK;
+      sim.execT=0;
+      sim.taskIdx++;
+      if(sim.taskIdx>=tasks.length){ sim.done=true; sim.target=null; }
+      else sim.target={...tasks[sim.taskIdx]};
+      updateHUD(); draw();
+    }
+    return;
+  }
+
+  /* TRACK */
+  if(sim.mode===ST.TRACK){
+    /* 先看能不能直接到目标（在铁轨上/直线可走） */
+    if(segFree(sim.pos, tgt) && Math.hypot(tgt.x-sim.pos.x, tgt.y-sim.pos.y) <= 250){
+      if(advanceTo(tgt)){
+        sim.mode=ST.EXEC; sim.execT=0;
+        updateHUD();
+      }
+      draw(); return;
+    }
+    /* 不在铁轨附近 → 先走到最近的铁轨点 */
+    const nr = nearestRailPoint(sim.pos);
+    if(nr && Math.hypot(nr.x-sim.pos.x, nr.y-sim.pos.y) > 30){
+      if(segFree(sim.pos, nr)){ advanceTo(nr); draw(); return; }
+      /* 铁轨都走不到 → REPLAN */
+      sim.mode=ST.REPLAN; sim.replanCnt++;
+      sim.plan=astar(sim.pos.x,sim.pos.y, tgt.x,tgt.y); sim.planIdx=0;
+      updateHUD(); draw(); return;
+    }
+    /* 在铁轨上：沿铁轨找目标走（简化为直线走向目标） */
+    if(segFree(sim.pos, tgt)){
+      advanceTo(tgt); draw(); return;
+    }
+    /* 挡路 → REPLAN */
+    sim.mode=ST.REPLAN; sim.replanCnt++;
+    sim.plan=astar(sim.pos.x,sim.pos.y, tgt.x,tgt.y); sim.planIdx=0;
+    updateHUD(); draw(); return;
+  }
+
+  /* REPLAN：沿 A* 走 */
+  if(sim.mode===ST.REPLAN){
+    if(!sim.plan){ sim.done=true; updateHUD(); return; }
+    if(sim.planIdx>=sim.plan.length-1){
+      sim.pos={...sim.plan[sim.plan.length-1]};
+      sim.replanPath.push({...sim.pos});
+      sim.mode=ST.TRACK; sim.plan=null; sim.planIdx=0;
+      if(Math.hypot(sim.pos.x-sim.target.x, sim.pos.y-sim.target.y)<30){
+        sim.mode=ST.EXEC; sim.execT=0;
+      }
+      updateHUD(); draw(); return;
+    }
+    const nxt=sim.plan[sim.planIdx+1];
+    const d=Math.hypot(nxt.x-sim.pos.x,nxt.y-sim.pos.y);
+    sim.pos={x:nxt.x,y:nxt.y};
+    sim.replanPath.push({...sim.pos});
+    sim.replanLen+=d; sim.totalLen+=d; sim.planIdx++;
+    updateHUD(); draw(); return;
+  }
+}
+
+function runAll(){
+  if(sim.timer) return;
+  if(sim.done) reset();
+  sim.timer=setInterval(()=>{ step(); if(sim.done){ clearInterval(sim.timer); sim.timer=null; updateHUD(); draw(); } },16);
+}
+
+/* ================= 绘制 ================= */
+function draw(){
+  ctx.fillStyle='#14141e'; ctx.fillRect(0,0,Wpx,Hpx);
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    const x0=sx(c*CELL), y0=sy((N-r)*CELL), w=CELL*S();
+    ctx.fillStyle=COL[MAP[r][c]]||'#e9e9ef';
+    ctx.fillRect(x0,y0,w+0.5,w+0.5);
+  }
+  ctx.strokeStyle='rgba(60,60,80,.25)'; ctx.lineWidth=1; ctx.beginPath();
+  for(let i=0;i<=N;i++){
+    const x=sx(i*CELL), y=sy(i*CELL);
+    ctx.moveTo(x,sy(0)); ctx.lineTo(x,sy(MAP_MM));
+    ctx.moveTo(sx(0),y); ctx.lineTo(sx(MAP_MM),y);
+  }
+  ctx.stroke();
+
+  /* 铁轨 */
+  ctx.setLineDash([7,5]); ctx.strokeStyle='rgba(224,48,48,.5)'; ctx.lineWidth=2;
+  RAIL.forEach(sg=>{ ctx.beginPath(); ctx.moveTo(sx(sg.a.x),sy(sg.a.y)); ctx.lineTo(sx(sg.b.x),sy(sg.b.y)); ctx.stroke(); });
+  ctx.setLineDash([]);
+
+  /* 轨迹 */
+  if(sim){
+    if(sim.trackPath.length>1){
+      ctx.beginPath(); sim.trackPath.forEach((p,i)=> i?ctx.lineTo(sx(p.x),sy(p.y)):ctx.moveTo(sx(p.x),sy(p.y)));
+      ctx.strokeStyle='#2fd08a'; ctx.lineWidth=2.6; ctx.stroke();
+    }
+    if(sim.replanPath.length>1){
+      ctx.beginPath(); sim.replanPath.forEach((p,i)=> i?ctx.lineTo(sx(p.x),sy(p.y)):ctx.moveTo(sx(p.x),sy(p.y)));
+      ctx.strokeStyle='#ff9f1c'; ctx.lineWidth=2.6; ctx.stroke();
+    }
+    if(sim.pos){
+      const X=sx(sim.pos.x), Y=sy(sim.pos.y);
+      ctx.beginPath(); ctx.arc(X,Y,7,0,7);
+      ctx.fillStyle = sim.mode===ST.EXEC?'#e03030':(sim.mode===ST.TRACK?'#2fd08a':'#ff9f1c');
+      ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+    }
+  }
+
+  /* 任务点 */
+  tasks.forEach((t,i)=>{
+    const X=sx(t.x), Y=sy(t.y), c=(TTYPE[t.type]||TTYPE.grab).color;
+    ctx.beginPath(); ctx.arc(X,Y,8,0,7); ctx.fillStyle=c; ctx.fill();
+    ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(String(i+1), X, Y+0.5);
+    ctx.fillStyle='rgba(255,255,255,.85)'; ctx.font='10px Microsoft YaHei';
+    ctx.fillText((TTYPE[t.type]||TTYPE.grab).name, X, Y-16);
+  });
+
+  /* 十字 */
+  if(hoverW && hoverW.x>=0 && hoverW.x<=MAP_MM && hoverW.y>=0 && hoverW.y<=MAP_MM){
+    const CX=sx(hoverW.x), CY=sy(hoverW.y);
+    ctx.strokeStyle='rgba(0,0,0,0.65)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(CX,0); ctx.lineTo(CX,Hpx);
+    ctx.moveTo(0,CY); ctx.lineTo(Wpx,CY); ctx.stroke();
+  }
+  if(hoverW){
+    ctx.fillStyle='#8a8aa0'; ctx.font='12px Consolas';
+    ctx.textAlign='left'; ctx.textBaseline='top';
+    ctx.fillText('('+Math.round(hoverW.x)+', '+Math.round(hoverW.y)+') mm', 10, 8);
+  }
+}
+
+function updateHUD(){
+  document.getElementById('stMode').textContent = sim.mode;
+  document.getElementById('stMode').style.background =
+    sim.mode===ST.EXEC?'#e03030':(sim.mode===ST.TRACK?'#2f6fd0':'#ff9f1c');
+  document.getElementById('stTask').textContent = sim.done ? '完成'
+    : (tasks.length ? (sim.taskIdx+1)+' / '+tasks.length : '-');
+  document.getElementById('stLen').textContent = Math.round(sim.totalLen);
+  document.getElementById('stTrack').textContent = Math.round(sim.trackLen);
+  document.getElementById('stReplan').textContent = Math.round(sim.replanLen);
+  document.getElementById('stCnt').textContent = sim.replanCnt;
+}
+
+/* ================= UI ================= */
+function renderTasks(){
+  const el=document.getElementById('taskList');
+  if(!tasks.length){ el.innerHTML='<div class="tip">点「标任务点」后在地图上点</div>'; return; }
+  el.innerHTML = tasks.map((t,i)=>{
+    const ty=TTYPE[t.type]||TTYPE.grab;
+    return `<div class="taskRow">
+      <span class="idx">${i+1}</span>
+      <span class="nm" style="color:${ty.color}">${ty.name}</span>
+      <span style="color:#7a7a95;font-size:11px">(${t.x},${t.y})</span>
+      <button onclick="moveTask(${i},-1)">↑</button>
+      <button onclick="moveTask(${i},1)">↓</button>
+      <button class="danger" onclick="delTask(${i})">×</button>
+    </div>`;
+  }).join('');
+}
+window.moveTask=(i,d)=>{ const j=i+d; if(j<0||j>=tasks.length) return;
+  [tasks[i],tasks[j]]=[tasks[j],tasks[i]]; renderTasks(); if(sim) reset(); };
+window.delTask=i=>{ tasks.splice(i,1); renderTasks(); if(sim) reset(); };
+
+document.getElementById('typeRow').innerHTML = Object.entries(TTYPE).map(([k,v])=>
+  `<button class="typeBtn ${k==='grab'?'on':''}" data-t="${k}" style="border-color:${v.color}">${v.name}</button>`
+).join('');
+document.querySelectorAll('#typeRow .typeBtn').forEach(b=>{
+  b.onclick=()=>{
+    curType=b.dataset.t;
+    document.querySelectorAll('#typeRow .typeBtn').forEach(x=>x.classList.toggle('on',x===b));
+    setMode('task');
+  };
+});
+
+function setMode(m){
+  mode=m;
+  document.getElementById('mView').classList.toggle('on',m==='view');
+  document.getElementById('mTask').classList.toggle('on',m==='task');
+}
+document.getElementById('mView').onclick=()=>setMode('view');
+document.getElementById('mTask').onclick=()=>setMode('task');
+
+/* 点地图：任务模式下加任务点 */
+function evPos(e){ const b=cv.getBoundingClientRect(); return {px:e.clientX-b.left, py:e.clientY-b.top}; }
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('mousedown',e=>{
+  if(e.button!==0 || mode!=='task') return;
+  const p=evPos(e), w=toWorld(p.px,p.py);
+  const snap=(v)=>Math.round(v/25)*25;
+  tasks.push({ x:Math.max(0,Math.min(MAP_MM,snap(w.x))),
+               y:Math.max(0,Math.min(MAP_MM,snap(w.y))),
+               type:curType });
+  renderTasks(); reset(); draw();
+});
+cv.addEventListener('mousemove',e=>{
+  const p=evPos(e); hoverW=toWorld(p.px,p.py); draw();
+});
+cv.addEventListener('mouseleave',()=>{ hoverW=null; draw(); });
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const p=evPos(e), w=toWorld(p.px,p.py);
+  view.z=Math.max(0.3,Math.min(20,view.z*(e.deltaY<0?1.15:1/1.15)));
+  view.x=p.px-w.x*S(); view.y=p.py-(MAP_MM-w.y)*S(); draw();
+},{passive:false});
+
+document.getElementById('btnRun').onclick=()=>{ if(!tasks.length){ alert('先标任务点'); return; } runAll(); };
+document.getElementById('btnStep').onclick=()=>{ if(!tasks.length){ alert('先标任务点'); return; } step(); };
+document.getElementById('btnReset').onclick=()=>reset();
+document.getElementById('btnClearTasks').onclick=()=>{ tasks=[]; renderTasks(); reset(); };
+document.getElementById('btnImpTasks').onclick=()=>{
+  const txt = prompt('粘贴任务流（每行 <<task N type x y>>）');
+  if(!txt) return;
+  const re = /<<task\s+\d+\s+(\w+)\s+(-?\d+)\s+(-?\d+)>>/g;
+  const arr = []; let m;
+  while((m = re.exec(txt))) arr.push({ type:m[1], x:parseInt(m[2]), y:parseInt(m[3]) });
+  if(!arr.length){ alert('没解析到任务'); return; }
+  tasks = arr; renderTasks(); reset(); draw();
+  alert('已导入 ' + arr.length + ' 个任务');
+};
+
+document.getElementById('btnExpTasks').onclick=()=>{
+  if(!tasks.length){ alert('还没标任务点'); return; }
+  const L=['# 任务流 '+tasks.length+' 步'];
+  tasks.forEach((t,i)=> L.push('<<task '+(i+1)+' '+t.type+' '+t.x+' '+t.y+'>>'));
+  document.getElementById('out').value=L.join('\n');
+};
+
+window.addEventListener('resize', resize);
+resize();
+reset();
+renderTasks();
+</script>
+</body>
+</html>

@@ -12,7 +12,7 @@
  *   - 位置环: 车体系 P + 速度反馈阻尼; 航向环: P + 角速度阻尼
  *==========================================================================*/
 
-#define NAV_WP_MAX        64
+#define NAV_WP_MAX        128
 #define NAV_ARRIVE_MM     10.0f    /* G9 P2: provincial deadband 0.5cm class */
 #define NAV_FINAL_MM      5.0f      /* 终点到达判据 (8->5, 实测原来总差 7.5mm) */
 #define NAV_PASS_MM       25.0f     /* 越过判据(沿段方向投影) */

@@ -13,6 +13,13 @@ Pose_t  g_pose;
    反推有效轮径 48.5 * 0.9755/0.99 = 47.79mm (胶辊受压, 比硬轮缘小 0.7mm)
    注意: 改了速度/加速度/地面之后必须重标, <<c>> 可现场改 */
 float   g_odom_scale = 0.9755f;
+
+/* G35b: IMU 加速度 x 编码器 互补融合（只纵向，补打滑）
+   标定: <<v 0.4 0 0>> -> acc x = -2.358（前进为负，取反）
+   高通去重力/零偏 -> 积分成速度 -> 10% 权重校正编码器速度 */
+#define NAV_ACC_FUSE   1
+static float s_acc_lp[2] = {0.0f, 0.0f};
+static float s_va[2]     = {0.0f, 0.0f};
 /* 到点前减速度 (T 形曲线的下降段): v_allow = sqrt(2*a*d)
    原来是写死的 1.6f = 2*0.8, 现改成变量, 用 <<D a>> 现场扫参 */
 float   g_nav_a_dec = 1.00f;   /* 与 g_ch_acc_v 对称, 才是真正的 T 形梯形 */
@@ -70,11 +77,72 @@ static int16_t s_py[MAP_CELLS];
 static float   s_tx[NAV_WP_MAX];
 static float   s_ty[NAV_WP_MAX];
 static uint8_t s_tn = 0;
+static uint8_t s_task_valid = 0;      /* 1 = s_ttask 由航线装载生成, 可信 */
+static uint8_t s_ttask[NAV_WP_MAX];   /* 与 s_tx/s_ty 平行: 1 = 任务点(到点停车) */
+static uint8_t s_wtask[NAV_WP_MAX];   /* 运行时的任务标记(中断只读) */
+#define NAV_GUIDE_MAX  40
+static float   s_gx[NAV_GUIDE_MAX];   /* 参考路径(世界 mm), 只给 A* 做引导 */
+static float   s_gy[NAV_GUIDE_MAX];
 
 /* 正交化临时缓冲 */
 #define NAV_WP_BUF   (NAV_WP_MAX * 2)
 static float   s_ox[NAV_WP_BUF];
 static float   s_oy[NAV_WP_BUF];
+static uint8_t s_otask[NAV_WP_BUF];   /* 与 s_ox/s_oy 平行 */
+
+/* ---- 2026-11-30: 每段"走直了没有"的统计 ----
+   跑歪只有两种原因, 这两个数能把它们分开:
+     yaw_dev 大            -> 车头真的歪了, 是 yaw 漂(6 轴 IMU 没有绝对参考,
+                              漂移按【时间】累积, 和转了几圈无关)
+     cross_dev 大 yaw_dev 小 -> 车头正但横向滑了, 是打滑/里程计看不见的侧滑,
+                              软件改不了, 只能降速、清胶辊、加配重
+   只在直段的有效区间采样(段首/段尾各留 150mm), 避开转向过渡。 */
+static float s_leg_cross_max = 0.0f;
+static float s_leg_yaw_max   = 0.0f;
+static float s_leg_len       = 0.0f;
+static float s_leg_fx, s_leg_fy, s_leg_tx, s_leg_ty;
+static uint32_t s_leg_t0     = 0;
+static volatile uint8_t s_done_pending = 0;
+static float s_done_cross = 0.0f, s_done_yaw = 0.0f, s_done_len = 0.0f;
+static float s_done_fx, s_done_fy, s_done_tx, s_done_ty;
+static uint32_t s_done_ms = 0;
+static uint8_t  s_done_idx = 0;
+
+static void s_leg_begin(void)
+{
+    s_leg_cross_max = 0.0f;
+    s_leg_yaw_max   = 0.0f;
+    s_leg_t0        = Tick;
+    s_leg_fx = s_seg_x0;
+    s_leg_fy = s_seg_y0;
+    s_leg_tx = s_wpx[s_wpi];
+    s_leg_ty = s_wpy[s_wpi];
+    s_leg_len = sqrtf((s_leg_tx - s_leg_fx) * (s_leg_tx - s_leg_fx) +
+                      (s_leg_ty - s_leg_fy) * (s_leg_ty - s_leg_fy));
+}
+
+/* 中断里调用: 把刚跑完的一段打包给主循环(中断里不能 printf) */
+static void s_leg_close(void)
+{
+    s_done_cross = s_leg_cross_max;
+    s_done_yaw   = s_leg_yaw_max;
+    s_done_len   = s_leg_len;
+    s_done_fx = s_leg_fx;  s_done_fy = s_leg_fy;
+    s_done_tx = s_leg_tx;  s_done_ty = s_leg_ty;
+    s_done_ms = (uint32_t)(Tick - s_leg_t0);
+    s_done_idx = s_wpi;
+    s_done_pending = 1;
+}
+
+/* 主循环调用: 一段跑完打一行 */
+static void s_leg_report(void)
+{
+    if (!s_done_pending) return;
+    s_done_pending = 0;
+    printf("# leg %d (%.0f,%.0f)->(%.0f,%.0f) %.0fmm %lums  yaw_dev=%+.1fdeg  cross_dev=%+.0fmm\r\n",
+           (int)s_done_idx, s_done_fx, s_done_fy, s_done_tx, s_done_ty,
+           s_done_len, (unsigned long)s_done_ms, s_done_yaw, s_done_cross);
+}
 
 /* 手动模式看门狗: v 命令无刷新超过该时长自动停 */
 uint8_t  g_nav_manual_wd = 1;
@@ -101,7 +169,7 @@ static uint32_t s_manual_tick = 0;
                                           corner an arc and only 180 reversals spin */
 static float s_carrot_mm = NAV_CARROT_DEF_MM;
 /* G9 P2: task leg speed cap (provincial firmware runs 20cm/s: "车重，快了就打滑") */
-static float s_nav_vmax = 0.60f;
+static float s_nav_vmax = 0.30f;
 /* G19: S-curve. NAV_JERK limits how fast the speed command may change
    (m/s^3). 4.0 => acceleration ramps 0..1.0 m/s^2 in 0.25s. */
 #define NAV_JERK   4.0f
@@ -147,7 +215,7 @@ void Nav_SetCarrot(float mm)
 }
 float Nav_GetCarrot(void) { return s_carrot_mm; }
 
-static float s_turn_wz_max = 2.00f;
+static float s_turn_wz_max = 1.20f;
 /* 最小转向角速度: 麦轮原地转的静摩擦很大, 误差小的时候纯 P 输出只有 0.1 rad/s,
    车根本转不动 -> 卡在差 1~2 度处直到超时. 加个下限把它推过去. */
 #define NAV_TURN_MIN_WZ   0.18f   /* G18: 0.25 overshot at the gate */
@@ -199,12 +267,16 @@ static uint32_t s_turn_ms = 0;
    避免「还在转就起步」: 转向残余 + 平移叠加时, 麦轮侧向刮地, 而这段滑移在
    里程计里完全看不见 (fb_vx/fb_vy 只反映轮子转速, 不反映车体侧滑)。
    2026-11-21 实测: 单腿直线误差 0mm, 组合整圈物理偏差 115mm, 怀疑点即此过渡。 */
-#define NAV_SETTLE_WAIT_MS   30u    /* G11: 300->100, shorter dwell per waypoint */
+#define NAV_SETTLE_WAIT_MS   200u    /* G11: 300->100, shorter dwell per waypoint */
 #define NAV_SETTLE_MAX_EXTRA 600u    /* 最长再等多久(卡住也不无限等) */
-#define NAV_SETTLE_V         0.015f  /* m/s,   平移速度归零阈值 */
+#define NAV_SETTLE_V       0.003f  /* m/s,   平移速度归零阈值 */
 #define NAV_SETTLE_WZ        0.03f   /* rad/s, 角速度归零阈值 */
 uint16_t g_nav_settle_ms = NAV_SETTLE_WAIT_MS;
 static uint8_t  s_turn_phase   = 0;  /* 0=需要对准  1=停稳驻留中  2=已放行可平移 */
+#define NAV_R1_N   17
+static uint8_t rt_line = 0;                    /* G66: R1 直线模式标记 */
+static uint8_t s_is_task_now = 1;              /* G66: 当前航点是否任务点 */
+static const uint8_t s_r1_task[NAV_R1_N];      /* G66: R1 任务点标记（定义在文件后部） */
 static uint32_t s_settle_ms    = 0;  /* 最近一次检测到静止的时刻 */
 static uint32_t s_settle_t0    = 0;  /* 进入停稳驻留的时刻 */
 
@@ -232,7 +304,7 @@ void Nav_ManualOverride(void)
 void Nav_SetManualWd(uint8_t on) { g_nav_manual_wd = on ? 1 : 0; }
 
 /* 增益 */
-static float s_kp_pos = 5.00f;
+static float s_kp_pos = 6.00f;
 static float s_kd_pos = 0.00f;
 static float s_kp_yaw = 4.00f;
 static float s_kd_yaw = 0.00f;
@@ -438,6 +510,17 @@ void Odom_Update(void)
     float vx = g_chassis.fb_vx * g_odom_scale;
     float vy = g_chassis.fb_vy * g_odom_scale;
 
+#if NAV_ACC_FUSE
+    {
+        float ax = -g_att.acc[0];                  /* 车体前后轴，前进为负 */
+        s_acc_lp[0] += 0.02f * (ax - s_acc_lp[0]); /* 低通追重力+零偏 */
+        float ahp = ax - s_acc_lp[0];              /* 高通后 = 运动加速度 */
+        s_va[0] += ahp * 0.005f;                   /* 段内积分成速度 */
+        vx = 0.75f * vx + 0.25f * s_va[0];         /* G37: 更信加计，压打滑累积 */
+        s_va[0] += 0.05f * (g_chassis.fb_vx * g_odom_scale - s_va[0]);  /* 泄漏防漂 */
+    }
+#endif
+
     g_pose.x += (vx * c - vy * s) * 5.0f;       /* 0.005s * 1000mm/m */
     g_pose.y += (vx * s + vy * c) * 5.0f;
     g_pose.yaw = Attitude_WrapPi(g_att.yaw + s_yaw_off);
@@ -481,6 +564,7 @@ static void s_wp_next(void)
     s_turn_phase = 0;
     s_settle_ms  = 0;
     s_settle_t0  = 0;
+    s_leg_close();
     s_wpi++;
     g_nav_wp_index = s_wpi;
     if (s_wpi >= s_wpn)
@@ -507,6 +591,7 @@ static void s_wp_next(void)
     }
     s_seg_x0 = s_wpx[s_wpi - 1];
     s_seg_y0 = s_wpy[s_wpi - 1];
+    s_leg_begin();
 
     /* 最后一段若是「短段」(<= NAV_SHORT_MM): 不强制车头对准段方向,
        锁定进入该段时的朝向, 纯平移到位.
@@ -527,12 +612,22 @@ static void s_wp_next(void)
     }
 }
 
-static uint8_t s_is_task_point(uint8_t idx);   /* G29: stop-turn only at task points */
+/* 2026-11-30: 到点停车判定。
+   原来这里用的是 s_wpx[s_wpi] 的任务标记 = 本段的【终点】, 而这几个分支是在
+   【段首】执行的 -> 车在每个十字的前一个节点停车转向, 到了十字本身反而被带过。
+   实车日志: 停车段耗时 ~5.1s / 带过段 ~3.1s, 且带过段 yaw_dev 有 +4~5 度
+   (边走边转), 正好对上。改成"刚到达的那个航点"(s_wpi - 1): 该停的站停,
+   纯拐点继续带过。单点导航 <<p>> 没有任务表 -> 每个航点都停。 */
+static uint8_t s_stop_at(uint8_t wpi)
+{
+    if (!rt_line) return 1;
+    if (wpi == 0) return 0;
+    return s_wtask[wpi - 1];
+}
 
 void Nav_Update(void)
 {
     float ex, ey, d, c, s, bx, by, vx, vy, wz, yaw_err, vlim, vn;
-    uint8_t is_task;
 
     if (g_nav_state == NAV_MANUAL)
     {
@@ -702,15 +797,27 @@ void Nav_Update(void)
 
     /* ---- 航向环: 目标 = 当前段方向 (仅运行段工作) ---- */
     s_yaw_dbg = s_yaw_t;                  /* G4: telemetry = real heading target */
-    is_task = s_is_task_point(s_wpi);           /* G29 */
+    /* G66: 任务点判定 —— 只有任务点才停车转向 */
+    s_is_task_now = 1;
+    if (rt_line) s_is_task_now = s_stop_at(s_wpi);   /* 任务标记随航点走, 不再靠坐标 +-10mm 匹配 */
+
     yaw_err = Attitude_WrapPi(s_yaw_t - g_pose.yaw);
     wz = s_kp_yaw * yaw_err - s_kd_yaw * g_att.yaw_rate;
+
+    /* G51: 第一段（出启停区）斜向平移 —— 车头不动、不原地转。
+       车长 270，转到斜角后包围盒会超出启停区角落，所以这一段保持车头,
+       用 vx+vy 合成直接平移出去。后续段恢复正常 mode2。 */
+    if (s_wpi == 1)
+    {
+        s_turn_phase = 2;      /* 直接进入平移相 */
+        wz = 0.0f;             /* 不转车头 */
+    }
 
     /* ---- 拐点状态机: 0=需要对准  1=停稳驻留  2=已放行(之后连续平移) ---- */
     if (s_turn_phase != 0 && fabsf(yaw_err) > NAV_TURN_GATE)
         s_turn_phase = 0;              /* 平移中航向跑偏过大 -> 重新停下对准 */
 
-    if (s_turn_phase == 0 && is_task)
+    if (s_turn_phase == 0 && s_is_task_now)
     {
         if (fabsf(yaw_err) > NAV_TURN_GATE ||
             fabsf(g_att.yaw_rate) > NAV_TURN_SETTLE_RATE)
@@ -747,7 +854,7 @@ void Nav_Update(void)
     /* ---- 停稳驻留: 命令零速度, 等实际反馈速度真的归零, 并保持一小段时间 ----
        修 bug: 原来驻留结束后立刻把标志清 0, 下一周期又从头进入驻留,
        结果 120ms 里只有 5ms 在平移 -> 车几乎不动。改成 phase 2 放行后保持。 */
-    if (s_turn_phase == 1 && is_task)
+    if (s_turn_phase == 1 && s_is_task_now)
     {
         if (fabsf(g_chassis.fb_vx) > NAV_SETTLE_V ||
             fabsf(g_chassis.fb_vy) > NAV_SETTLE_V ||
@@ -765,6 +872,25 @@ void Nav_Update(void)
     ex = s_wpx[s_wpi] - g_pose.x;
     ey = s_wpy[s_wpi] - g_pose.y;
     d  = sqrtf(ex * ex + ey * ey);
+    /* ---- 2026-11-30: 本段走直程度采样(只取直段中部的有效区间) ---- */
+    if (fabsf(g_att.yaw_rate) < 0.35f)      /* 正在甩头的采样丢掉 */
+    {
+        float lx = s_wpx[s_wpi] - s_seg_x0;
+        float ly = s_wpy[s_wpi] - s_seg_y0;
+        float ll = sqrtf(lx * lx + ly * ly);
+        if (ll > 300.0f)
+        {
+            float t = ((g_pose.x - s_seg_x0) * lx + (g_pose.y - s_seg_y0) * ly) / ll;
+            if (t > 150.0f && t < ll - 150.0f)
+            {
+                float ct = ((g_pose.x - s_seg_x0) * (-ly) +
+                            (g_pose.y - s_seg_y0) * lx) / ll;
+                float ye = Attitude_WrapPi(g_pose.yaw - s_yaw_t) * 57.29578f;
+                if (fabsf(ct) > fabsf(s_leg_cross_max)) s_leg_cross_max = ct;
+                if (fabsf(ye) > fabsf(s_leg_yaw_max))   s_leg_yaw_max   = ye;
+            }
+        }
+    }
 
     /* ---- 到点/越过判据 ---- */
     if (d < ((s_wpi + 1 >= s_wpn) ? NAV_FINAL_MM : NAV_ARRIVE_MM))
@@ -774,8 +900,19 @@ void Nav_Update(void)
            waypoint coordinate so wheel-slip error does not accumulate over the
            route. Heading is NOT touched (IMU owns it). Provincial firmware does
            the same via GO_SetTaskPos(). */
-        g_pose.x = s_wpx[s_wpi];
-        g_pose.y = s_wpy[s_wpi];
+        {
+            /* G37: 软纠正。原先把坐标写死到航点，等于把"车其实没到"这件事掩盖掉，
+               下一段继续偏。现在只拉 70%，且偏差 >80mm 时不纠正（那说明车真没到，
+               强行改写只会让轨迹跳变）。 */
+            float dx = s_wpx[s_wpi] - g_pose.x;
+            float dy = s_wpy[s_wpi] - g_pose.y;
+            if (fabsf(dx) < 80.0f && fabsf(dy) < 80.0f)
+            {
+                g_pose.x += 0.70f * dx;
+                g_pose.y += 0.70f * dy;
+            }
+            s_va[0] = g_chassis.fb_vx * g_odom_scale;
+        }
         s_wp_next();
         return;
     }
@@ -808,7 +945,6 @@ void Nav_Update(void)
     /* ---- 到点前按距离限速 (减速度 0.8 m/s^2) ---- */
     vlim = sqrtf(2.0f * g_nav_a_dec * d * 0.001f);   /* T: max allowed by braking */
     if (vlim > s_nav_vmax) vlim = s_nav_vmax;
-    if (!is_task) vlim *= 0.55f;             /* G29: roll through corners slower */
     /* G19: S-curve - limit the change of the speed command per 5ms tick */
     {
         float dv = NAV_JERK * 0.005f;                /* 0.02 m/s per tick at J=4 */
@@ -843,6 +979,7 @@ static void s_commit(void)
     {
         s_wpx[i] = s_tx[i];
         s_wpy[i] = s_ty[i];
+        s_wtask[i] = s_task_valid ? s_ttask[i] : 1;
     }
     s_wpi = 0;
     g_nav_wp_total = s_tn;
@@ -865,6 +1002,7 @@ static void s_commit(void)
         }
     }
 
+    s_leg_begin();
     s_yaw_lock = g_pose.yaw;
     if (s_wpi == 1)
         s_yaw_t = s_yaw_pick(s_seg_yaw(s_wpx[0], s_wpy[0], s_wpx[1], s_wpy[1]));
@@ -955,7 +1093,7 @@ static void s_drop_short(float minmm)
     s_tn = m;
 }
 
-static void s_emit(uint8_t *m, float x, float y)
+static void s_emit(uint8_t *m, float x, float y, uint8_t task)
 {
     if (*m >= NAV_WP_MAX) return;               /* 容量保护 */
 
@@ -968,7 +1106,7 @@ static void s_emit(uint8_t *m, float x, float y)
         float by = y - s_oy[*m - 1];
         float la = sqrtf(ax * ax + ay * ay);
         float lb = sqrtf(bx * bx + by * by);
-        if (la > 0.5f && lb > 0.5f)
+        if (la > 0.5f && lb > 0.5f && !s_otask[*m - 1])
         {
             float cr = (ax * by - ay * bx) / (la * lb);
             if (fabsf(cr) < 0.03f && (ax * bx + ay * by) > 0.0f) (*m)--;
@@ -976,6 +1114,7 @@ static void s_emit(uint8_t *m, float x, float y)
     }
     s_ox[*m] = x;
     s_oy[*m] = y;
+    s_otask[*m] = task;
     (*m)++;
 }
 
@@ -1012,7 +1151,7 @@ static void s_fold_short(void)
         float d2 = fabsf(qx - bx) + fabsf(qy - by);
         uint8_t row = (fabsf(ay - by) < 1.0f && fabsf(by - qy) < 1.0f);
         uint8_t col = (fabsf(ax - bx) < 1.0f && fabsf(bx - qx) < 1.0f);
-        if ((row || col) && (d1 < NAV_FOLD_MM || d2 < NAV_FOLD_MM))
+        if ((row || col) && (d1 < NAV_FOLD_MM || d2 < NAV_FOLD_MM) && !s_ttask[i])
         {
             uint8_t k;
             for (k = i; k + 1 < s_tn; k++)
@@ -1038,6 +1177,7 @@ static void s_ortho(void)
     cur = g_pose.yaw;
     s_ox[0] = s_tx[0];
     s_oy[0] = s_ty[0];
+    s_otask[0] = 0;
     m = 1;
 
     for (i = 1; i < s_tn; i++)
@@ -1046,9 +1186,15 @@ static void s_ortho(void)
         float x1 = s_tx[i],     y1 = s_ty[i];
         float ax = x1 - x0, ay = y1 - y0;
 
-        if (fabsf(ax) < 0.5f || fabsf(ay) < 0.5f)
+        /* G69: 第一段保留斜线（起步斜向侧移），不折 L */
+        if (i == 1 && fabsf(ax) > 20.0f && fabsf(ay) > 20.0f)
         {
-            s_emit(&m, x1, y1);
+            s_emit(&m, x1, y1, 0);
+            cur = atan2f(ay, ax);
+        }
+        else if (fabsf(ax) < 0.5f || fabsf(ay) < 0.5f)
+        {
+            s_emit(&m, x1, y1, 0);
             cur = atan2f(ay, ax);
         }
         else
@@ -1067,20 +1213,20 @@ static void s_ortho(void)
 
             if (s_los_axis(x0, y0, c1x, c1y) && s_los_axis(c1x, c1y, x1, y1))
             {
-                s_emit(&m, c1x, c1y);
-                s_emit(&m, x1, y1);
+                s_emit(&m, c1x, c1y, 0);
+                s_emit(&m, x1, y1, 0);
                 cur = atan2f(y1 - c1y, x1 - c1x);
             }
             else if (s_los_axis(x0, y0, c2x, c2y) && s_los_axis(c2x, c2y, x1, y1))
             {
-                s_emit(&m, c2x, c2y);
-                s_emit(&m, x1, y1);
+                s_emit(&m, c2x, c2y, 0);
+                s_emit(&m, x1, y1, 0);
                 cur = atan2f(y1 - c2y, x1 - c2x);
             }
             else
             {
-                s_emit(&m, c1x, c1y);
-                s_emit(&m, x1, y1);
+                s_emit(&m, c1x, c1y, 0);
+                s_emit(&m, x1, y1, 0);
                 cur = atan2f(y1 - c1y, x1 - c1x);
                 warn++;
             }
@@ -1102,6 +1248,7 @@ static void s_ortho(void)
 static void s_build_from_cells(int n)
 {
     int i, j;
+    s_task_valid = 0;   /* 单点导航没有任务表 */
     s_tn = 0;
     for (i = 0; i < n; i++)
     {
@@ -1302,7 +1449,6 @@ void Nav_PrintInfo(void)
  *    - strafe=1 表示该段锁定车头纯平移(横移), 不转向
  *    - 已校验: 15 段全部可规划; 转向点最小余量 56mm (不再走中间走廊里掉头)
  *=================================================================*/
-#define NAV_R1_N   10
 #define NAV_R2_N   8
 #define NAV_R3_N   8
 
@@ -1318,24 +1464,32 @@ void Nav_PrintInfo(void)
          -> (1175,2075) -> (1175,425) -> (375,1175)
          -> (375,325) -> (2075,325) -> (2275,125)
        注意 3/6 与 4/7 是重复点: 这是刻意的折返路线, 不是笔误。 */
-static const float   s_r1_x[NAV_R1_N] =
+static const float s_r1_x[NAV_R1_N] =
 {
-     2075,  1175,  1175,   375,  1175,  1175,   375,   375,  2075,  2275
+  2250,   2075,   2075,   2075,   1200,   1200,    350,    350,    350,   1200,   1200,    350,    350,    350,   1200,   2075,   2250
 };
-static const float   s_r1_y[NAV_R1_N] =
+static const float s_r1_y[NAV_R1_N] =
 {
-     1225,  2075,   425,  1175,  2075,   425,  1175,   325,   325,   125
+   150,    400,   1225,   2050,   2050,    400,    400,   1225,   2050,   2050,    400,    400,   1225,    400,    400,    400,    150
 };
 static const uint8_t s_r1_s[NAV_R1_N] =
 {
-        0,     0,     0,     0,     0,     0,     0,     0,     0,     0
+  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0
 };
 /* 到点朝向 (度, 0=右 90=上 -90=下 180=左; 999 = 不指定, 车头跟随段方向)
    最后一点指定 90 度: 跑完车头朝上, 与出发点一致, 可以直接接着跑下一轮。 */
 static const int16_t s_r1_f[NAV_R1_N] =
 {
-      999,   999,   999,   999,   999,   999,   999,   999,   999,    90
+  999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,    90
 };
+
+/* G65: 1 = 任务点(停车执行)，0 = 途经点(不停车) */
+static const uint8_t s_r1_task[NAV_R1_N] =
+{
+  1,   0,   1,   0,   1,   1,   0,   1,   0,   1,   1,   0,   1,   0,   1,   0,   1
+};
+
+
 
 /* ---- 路线 2: 2026-11-22 用户标定
        扫码 -> [夹取 -> 初加工 -> 暂存] x2 -> 回启停
@@ -1392,44 +1546,160 @@ static const uint8_t *rt_s;
 static const int16_t *rt_f;
 static uint8_t rt_n  = 0;
 static uint8_t rt_id = 0;
-static uint8_t rt_line = 0;
+static const uint8_t *rt_task = 0;   /* 当前路线的任务点表; 0 = 每个点都停车 */
 
-/* G29: is waypoint idx one of the real task points? Middle A* corners are
-   rolled through (translate + turn, no stop) to save the 0.8~1.2s per corner. */
-static uint8_t s_is_task_point(uint8_t idx)
+/*-----------------------------------------------------------------*
+ *  2026-11-30: 参考路径引导 + L 形归并 + 任务点随行
+ *
+ *  1) AStar_SetGuide(人画的整条航线) -> A* 就算要绕行也贴着人画的线;
+ *  2) A* 出来的格序列按"能不能一跳(同轴/L形/斜线)到更远的格"归并,
+ *     不再保留 25mm 一折的楼梯。楼梯的后果: 车头每 25~50mm 被要求摆 90 度,
+ *     麦轮原地摩擦大, 走起来就是画龙(实测 R1 起点 9 个碎段)。
+ *  3) 任务点(rt_task)跟着航点走, 不再用坐标 +-10mm 匹配:
+ *     - 精确终点被拒时航点会落在格心, 差 12mm 就匹配不上了;
+ *     - 折线归并会把 (2075,400)->(2075,1225)->(2075,2050) 中间的扫码点删掉。
+ *     这两条都会让车"跑过任务点不停车"。
+ *-----------------------------------------------------------------*/
+
+/* 两点之间能不能一跳到位:
+   1) 同轴直连(最优先: 车头不用转)
+   2) L 形(两段都安全); 两个拐角都行时选离参考线更近的那个
+   3) allow_diag 时再试斜线直连(启停区角落那种口袋地形只能斜着出来)
+   成功时把拐角写回 *cx, *cy(不需要拐角时就是终点), 返回 1 */
+static uint8_t s_jump(float x0, float y0, float x1, float y1,
+                      float *cx, float *cy, uint8_t allow_diag)
 {
-    uint8_t i;
-    if (!rt_x || !rt_y || rt_n == 0) return 1;
-    for (i = 0; i < rt_n; i++)
+    *cx = x1;
+    *cy = y1;
+    if (s_los_axis(x0, y0, x1, y1)) return 1;                 /* 1) 同轴 */
+
     {
-        if (fabsf(s_wpx[idx] - rt_x[i]) < 50.0f &&
-            fabsf(s_wpy[idx] - rt_y[i]) < 50.0f) return 1;
+        uint8_t ok1 = (uint8_t)(s_los_axis(x0, y0, x1, y0) &&
+                                s_los_axis(x1, y0, x1, y1));
+        uint8_t ok2 = (uint8_t)(s_los_axis(x0, y0, x0, y1) &&
+                                s_los_axis(x0, y1, x1, y1));
+
+        if (ok1 && ok2 && AStar_GuideOn())
+        {
+            int ra, ca, rb, cb;
+            s_xy_to_cell(x1, y0, &ra, &ca);
+            s_xy_to_cell(x0, y1, &rb, &cb);
+            if (AStar_GuideDistMm(rb, cb) + 1.0f < AStar_GuideDistMm(ra, ca))
+                ok1 = 0;                                          /* 另一个拐角更贴参考线 */
+            else
+                ok2 = 0;
+        }
+        if (ok1) { *cx = x1;  *cy = y0;  return 1; }
+        if (ok2) { *cx = x0;  *cy = y1;  return 1; }
     }
+
+    if (allow_diag && s_los(x0, y0, x1, y1)) return 1;        /* 3) 斜线兜底 */
     return 0;
 }
 
-/*-----------------------------------------------------------------*
- *  Line-mode route load (2026-11-29, strict orthogonal rewrite)
- *  1) axis-aligned direct link if safe
- *  2) else one of the two L shapes (both legs safe)
- *  3) else 4-neighbour A*, merged along same row / same column only
- *  4) final s_ortho() folds any residual diagonal into an L
- *  Result: every leg is 0/90/180/270 deg, all corners are 90 deg.
- *  Narrow-corridor entries are kept; the exact marked point replaces
- *  the last waypoint only when an axis-aligned LOS to it is safe.
- *-----------------------------------------------------------------*/
+/* 合并共线航点, 但任务点一个都不许丢
+   (原 s_merge_collinear 会把共线中间点直接删掉, 扫码点/暂存点就是这样丢的) */
+static void s_merge_collinear_t(void)
+{
+    uint8_t i, m = 0;
+
+    for (i = 0; i < s_tn; i++)
+    {
+        if (m >= 2 && !s_ttask[m - 1])
+        {
+            float ax = s_tx[m - 1] - s_tx[m - 2];
+            float ay = s_ty[m - 1] - s_ty[m - 2];
+            float bx = s_tx[i]     - s_tx[m - 1];
+            float by = s_ty[i]     - s_ty[m - 1];
+            float la = sqrtf(ax * ax + ay * ay);
+            float lb = sqrtf(bx * bx + by * by);
+
+            if (la > 0.5f && lb > 0.5f)
+            {
+                float cr = (ax * by - ay * bx) / (la * lb);
+                if (fabsf(cr) < 0.05f && (ax * bx + ay * by) > 0.0f)
+                {
+                    s_tx[m - 1]    = s_tx[i];
+                    s_ty[m - 1]    = s_ty[i];
+                    s_ttask[m - 1] = s_ttask[i];
+                    continue;
+                }
+            }
+        }
+        s_tx[m]    = s_tx[i];
+        s_ty[m]    = s_ty[i];
+        s_ttask[m] = s_ttask[i];
+        m++;
+    }
+    s_tn = m;
+}
+
+/* 折叠 <=40mm 的碎段: 删掉 i 之后如果 i-1 -> i+1 的直线仍然安全就删。
+   典型来源是启停区口袋里 A* 留下的 12/17mm 折角: 为一个 17mm 的段让车头摆 40 度,
+   麦轮根本来不及, 结果就是出启停区时画一个 S。 */
+static void s_fold_stub(void)
+{
+    uint8_t i = 1;
+
+    while (i + 1 < s_tn)
+    {
+        float l1 = fabsf(s_tx[i] - s_tx[i - 1]) + fabsf(s_ty[i] - s_ty[i - 1]);
+        float l2 = fabsf(s_tx[i + 1] - s_tx[i]) + fabsf(s_ty[i + 1] - s_ty[i]);
+
+        if (!s_ttask[i] && (l1 < 40.0f || l2 < 40.0f) &&
+            s_los(s_tx[i - 1], s_ty[i - 1], s_tx[i + 1], s_ty[i + 1]))
+        {
+            uint8_t k;
+            for (k = i; k + 1 < s_tn; k++)
+            {
+                s_tx[k]    = s_tx[k + 1];
+                s_ty[k]    = s_ty[k + 1];
+                s_ttask[k] = s_ttask[k + 1];
+            }
+            s_tn--;
+            if (i > 1) i--;
+            continue;
+        }
+        i++;
+    }
+}
+
 static void s_line_route_load(void)
 {
     uint8_t i;
     float cx = g_pose.x, cy = g_pose.y;
     float lim = (float)MAP_N * MAP_CELL_MM;
+    float dev_max = 0.0f;
+    uint8_t astar_legs = 0;
 
     s_tn = 0;
-    s_tx[0] = cx;  s_ty[0] = cy;  s_tn = 1;
+    s_tx[0] = cx;  s_ty[0] = cy;  s_ttask[0] = 0;  s_tn = 1;
+
+    /* --- 整条人画航线 -> 参考路径(只有 A* 绕行时才会用到它) --- */
+    {
+        uint8_t gn = 0;
+
+        s_gx[gn] = cx;  s_gy[gn] = cy;  gn++;
+        for (i = 0; i < rt_n && gn < NAV_GUIDE_MAX; i++)
+        {
+            float x = rt_x[i], y = rt_y[i];
+            if (x < 0.0f) x = 0.0f;
+            if (x > lim)  x = lim;
+            if (y < 0.0f) y = 0.0f;
+            if (y > lim)  y = lim;
+            s_gx[gn] = x;
+            s_gy[gn] = y;
+            gn++;
+        }
+        AStar_SetGuide(s_gx, s_gy, (int)gn);
+        printf("# route%d: guide = %d-leg hand-drawn reference (%s)\r\n",
+               rt_id, (int)gn - 1, AStar_GuideOn() ? "A* on" : "A* plain");
+    }
 
     for (i = 0; i < rt_n; i++)
     {
         float tx = rt_x[i], ty = rt_y[i];
+        uint8_t task = (rt_task != 0) ? rt_task[i] : 1;
         uint8_t appended = 0;
 
         if (tx < 0.0f) tx = 0.0f;
@@ -1444,37 +1714,32 @@ static void s_line_route_load(void)
             break;
         }
 
-        /* 1) axis-aligned direct */
-        if (s_los_axis(cx, cy, tx, ty))
+        /* 目标就在脚下(第一个点通常就是): 不新增航点 */
+        if (fabsf(tx - cx) < 1.0f && fabsf(ty - cy) < 1.0f)
         {
-            s_tx[s_tn] = tx;  s_ty[s_tn] = ty;  s_tn++;
-            appended = 1;
+            cx = tx;  cy = ty;
+            continue;
         }
-        /* 2a) L: horizontal first, then vertical */
-        else if (s_los_axis(cx, cy, tx, cy) && s_los_axis(tx, cy, tx, ty))
+
+        /* 1) 同轴 / L 形直连 */
         {
-            if (s_tn + 1 < NAV_WP_MAX)
+            float jx, jy;
+            if (s_jump(cx, cy, tx, ty, &jx, &jy, 0))
             {
-                s_tx[s_tn] = tx;  s_ty[s_tn] = cy;  s_tn++;
-                s_tx[s_tn] = tx;  s_ty[s_tn] = ty;  s_tn++;
-                appended = 1;
-            }
-        }
-        /* 2b) L: vertical first, then horizontal */
-        else if (s_los_axis(cx, cy, cx, ty) && s_los_axis(cx, ty, tx, ty))
-        {
-            if (s_tn + 1 < NAV_WP_MAX)
-            {
-                s_tx[s_tn] = cx;  s_ty[s_tn] = ty;  s_tn++;
-                s_tx[s_tn] = tx;  s_ty[s_tn] = ty;  s_tn++;
+                if ((fabsf(jx - tx) > 0.5f || fabsf(jy - ty) > 0.5f) &&
+                    (s_tn + 1 < NAV_WP_MAX))
+                {
+                    s_tx[s_tn] = jx;  s_ty[s_tn] = jy;  s_ttask[s_tn] = 0;  s_tn++;
+                }
+                s_tx[s_tn] = tx;  s_ty[s_tn] = ty;  s_ttask[s_tn] = task;  s_tn++;
                 appended = 1;
             }
         }
 
-        /* 3) 4-neighbour A* detour */
+        /* 2) 不通 -> 4 邻域 A* 绕行, 再把楼梯归并成少量 L */
         if (!appended)
         {
-            int sr, sc, gr, gc, n, j, k, m;
+            int sr, sc, gr, gc, n, j, m, k;
 
             s_xy_to_cell(cx, cy, &sr, &sc);
             s_xy_to_cell(tx, ty, &gr, &gc);
@@ -1484,6 +1749,9 @@ static void s_line_route_load(void)
                 n = AStar_Search(sr, sc, gr, gc, s_cells, MAP_CELLS);
                 if (n > 1)
                 {
+                    astar_legs++;
+                    if (AStar_PathDevMm() > dev_max) dev_max = AStar_PathDevMm();
+
                     for (j = 0; j < n; j++)
                     {
                         float px, py;
@@ -1491,53 +1759,66 @@ static void s_line_route_load(void)
                         s_px[j] = (int16_t)px;
                         s_py[j] = (int16_t)py;
                     }
-                    /* first point = real pose, not cell centre */
-                    s_px[0] = (int16_t)cx;
+                    s_px[0] = (int16_t)cx;      /* 段首用真实位姿, 不用格心 */
                     s_py[0] = (int16_t)cy;
 
                     k = 0;
-                    while (k < n - 1)
+                    while (k < n - 1 && s_tn < NAV_WP_MAX)
                     {
-                        m = n - 1;
-                        while (m > k + 1)
-                        {
-                            if ((s_px[m] == s_px[k] || s_py[m] == s_py[k]) &&
-                                s_los_axis((float)s_px[k], (float)s_py[k],
-                                           (float)s_px[m], (float)s_py[m])) break;
-                            m--;
-                        }
-                        /* narrow-corridor entry must stay a waypoint */
-                        for (j = k + 1; j < m; j++)
+                        int reached = n - 1;
+                        int jumped  = 0;
+                        float jx = (float)s_px[k + 1];
+                        float jy = (float)s_py[k + 1];
+
+                        /* 窄走廊入口必须留一个航点, 否则会带着横向误差切内角 */
+                        for (j = k + 1; j < n - 1; j++)
                         {
                             if (Map_Narrow(s_cells[2 * j], s_cells[2 * j + 1]))
                             {
-                                m = j;
+                                reached = j;
                                 break;
                             }
+                        }
+                        /* 从最远点往回退, 找第一个"能一跳过去"的格 */
+                        for (m = reached; m > k + 1; m--)
+                        {
+                            if (s_jump((float)s_px[k], (float)s_py[k],
+                                       (float)s_px[m], (float)s_py[m],
+                                       &jx, &jy, 1))
+                            {
+                                jumped = 1;
+                                break;
+                            }
+                        }
+                        if (!jumped)
+                        {
+                            m  = k + 1;
+                            jx = (float)s_px[m];
+                            jy = (float)s_py[m];
+                        }
+                        /* 需要拐角时先落拐角点(不是任务点) */
+                        if ((fabsf(jx - (float)s_px[m]) > 0.5f ||
+                             fabsf(jy - (float)s_py[m]) > 0.5f) &&
+                            s_tn < NAV_WP_MAX)
+                        {
+                            s_tx[s_tn] = jx;  s_ty[s_tn] = jy;  s_ttask[s_tn] = 0;  s_tn++;
                         }
                         if (s_tn >= NAV_WP_MAX) break;
                         s_tx[s_tn] = (float)s_px[m];
                         s_ty[s_tn] = (float)s_py[m];
+                        s_ttask[s_tn] = 0;
                         s_tn++;
                         k = m;
                     }
 
-                    /* exact marked endpoint only when axis-aligned LOS is safe */
+                    /* 终点一律用精确 mm: (tx,ty) 落在同一格里, 改坐标不会跑出可走格。
+                       这一步很关键: 不改的话每个停靠点都停在格心(和图上差 12.5mm),
+                       下一段开头还得再横移 12.5mm 去对线 -> 又变成一个碎段。 */
                     if (s_tn > 1)
                     {
-                        if (s_los_axis(s_tx[s_tn - 1], s_ty[s_tn - 1], tx, ty) ||
-                            (s_tn >= 2 &&
-                             s_los_axis(s_tx[s_tn - 2], s_ty[s_tn - 2], tx, ty)))
-                        {
-                            s_tx[s_tn - 1] = tx;
-                            s_ty[s_tn - 1] = ty;
-                        }
-                        else
-                        {
-                            printf("# route%d WARN: target %d exact (%.0f,%.0f) unsafe, keep cell center (%.0f,%.0f)\r\n",
-                                   rt_id, i + 1, tx, ty,
-                                   s_tx[s_tn - 1], s_ty[s_tn - 1]);
-                        }
+                        s_tx[s_tn - 1] = tx;
+                        s_ty[s_tn - 1] = ty;
+                        s_ttask[s_tn - 1] = task;   /* 停靠点: 坐标怎么调整都还是任务点 */
                     }
                     appended = 1;
                 }
@@ -1555,17 +1836,29 @@ static void s_line_route_load(void)
                    rt_id, i + 1, tx, ty);
         }
 
-        /* next leg starts from the ACTUAL last waypoint */
+        /* 下一段从"实际落下来的最后一个航点"出发 */
         cx = s_tx[s_tn - 1];
         cy = s_ty[s_tn - 1];
     }
 
-    /* strict orthogonalisation + collinear merge.
-       NOTE: do NOT call s_drop_short() here: deleting an L corner would
-       merge two axis-aligned legs back into a diagonal. */
-    s_ortho();
-    s_merge_collinear();
-    s_fold_short();     /* G4c: drop collinear <30mm stubs (12mm start stub) */
+    AStar_ClearGuide();          /* 规划完就撤掉, 免得影响 <<p>> 单点导航 */
+
+    s_merge_collinear_t();       /* 合并共线(任务点除外) */
+    s_fold_stub();               /* 折叠 <=40mm 的碎段(任务点除外) */
+    s_fold_short();              /* 去掉 <30mm 的共线碎腿(任务点除外) */
+    s_task_valid = 1;            /* 这张任务表交给 s_commit */
+
+    printf("# route%d planned: %d targets -> %d waypoints, %d A* detour(s), worst deviation from reference %.0fmm\r\n",
+           rt_id, rt_n, s_tn, astar_legs, dev_max);
+    {
+        uint8_t t;
+        printf("# route%d task stops (%d):", rt_id, s_tn);
+        for (t = 0; t < s_tn; t++)
+        {
+            if (s_ttask[t]) printf(" %d(%.0f,%.0f)", t, s_tx[t], s_ty[t]);
+        }
+        printf("\r\n");
+    }
 }
 
 static void s_route_bind(uint8_t id)
@@ -1574,18 +1867,21 @@ static void s_route_bind(uint8_t id)
     {
         rt_x = s_r1_x;  rt_y = s_r1_y;  rt_s = s_r1_s;  rt_f = s_r1_f;
         rt_n = NAV_R1_N;
+        rt_task = s_r1_task;
         rt_line = 1;                 /* 路线 1 = 直线模式, 不走 A* */
     }
     else if (id == 3)
     {
         rt_x = s_r3_x;  rt_y = s_r3_y;  rt_s = s_r3_s;   rt_f = s_r3_f;
         rt_n = NAV_R3_N;
+        rt_task = 0;
         rt_line = 1;                 /* G4g: route 3 uses line mode (arc corners) */
     }
     else
     {
         rt_x = s_r2_x;  rt_y = s_r2_y;  rt_s = 0;        rt_f = s_r2_f;
         rt_n = NAV_R2_N;
+        rt_task = 0;
         rt_line = 1;
     }
     rt_id = id;
@@ -1663,7 +1959,7 @@ void Nav_RouteStart(uint8_t which)
                rt_id, s_route_mode_saved);
         s_line_route_load();
         s_commit();
-        printf("# route%d LINE mode: %d targets -> %d waypoints (strict ortho)\r\n",
+        printf("# route%d LINE mode: %d targets -> %d waypoints (L-merged)\r\n",
                rt_id, rt_n, s_tn);
         return;
     }
@@ -1681,6 +1977,7 @@ void Nav_RouteStart(uint8_t which)
 
 void Nav_RoutePoll(void)
 {
+    s_leg_report();          /* 2026-11-30: 每段跑完打一行航向/横向统计 */
     if (!s_route_on) return;
 
     if (g_nav_state == NAV_FAIL)

@@ -79,6 +79,14 @@
         <button id="mWp" class="on">① 选点</button>
         <button id="mPaint">② 涂障碍</button>
         <button id="mErase">③ 擦除</button>
+        <button id="mTrace">④ 画实际轨迹</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button id="traceClear">清除轨迹</button>
+        <button id="traceCopy">复制轨迹坐标</button>
+        <button id="traceShot">存为图片</button>
+        <button id="traceAsWp">导出为航点</button>
+        <span class="tip" style="margin-left:8px">沿轨迹画车体轮廓：绿=安全 橙=压功能区 红=压实体障碍</span>
       </div>
       <div class="row" style="margin-top:7px" id="brushRow">
         <span class="tip" style="margin-right:2px">画笔</span>
@@ -129,6 +137,7 @@
         长 <input type="number" id="carL" min="50" max="600" step="5" value="270">
         宽 <input type="number" id="carW" min="50" max="600" step="5" value="290">
         <label class="ck"><input type="checkbox" id="showCar" checked> 显示投影</label>
+        <label class="ck"><input type="checkbox" id="pureLine"> 纯连线（不跑 A*）</label>
       </div>
       <div class="tip" style="margin-top:5px">长 = 车头方向尺寸，宽 = 左右方向。投影会沿 A* 路径逐段扫掠检查是否压到不可走区。</div>
     </div>
@@ -260,8 +269,8 @@
    0 可走  1 实体障碍  2 启停区  3 物料放置区  4 物料夹取区  5 扫码区
    ============================================================ */
 const MAP_DEFAULT = [
-  "000000000000000000004444444400000000000000222222",
-  "000000000000000000000444444000000000000000222222",
+  "000000000000000000001111111100000000000000222222",
+  "000000000000000000000111111000000000000000222222",
   "000000000000000000000000000000000000000000222222",
   "000000000000000000000000000000000000000000222222",
   "000000000000000000000000000000000000000000222222",
@@ -278,18 +287,18 @@ const MAP_DEFAULT = [
   "000000000001111111110000000011111111100000000000",
   "000000000001111111110000000011111111100000000000",
   "000000000001111111110000000011111111100000000000",
-  "333000000001111111110000000011111111100000000000",
-  "333000000001111111110000000011111111100000000000",
-  "333000000000000000000000000000000000000000000000",
-  "333000000000000000000000000000000000000000000005",
-  "333000000000000000000000000000000000000000000005",
-  "333000000000000000000000000000000000000000000005",
-  "333000000000000000000000000000000000000000000005",
-  "333000000000000000000000000000000000000000000005",
-  "333000000000000000000000000000000000000000000005",
-  "333000000000000000000000000000000000000000000000",
-  "333000000001111111110000000011111111100000000000",
-  "333000000001111111110000000011111111100000000000",
+  "111000000001111111110000000011111111100000000000",
+  "111000000001111111110000000011111111100000000000",
+  "111000000000000000000000000000000000000000000000",
+  "111000000000000000000000000000000000000000000001",
+  "111000000000000000000000000000000000000000000001",
+  "111000000000000000000000000000000000000000000001",
+  "111000000000000000000000000000000000000000000001",
+  "111000000000000000000000000000000000000000000001",
+  "111000000000000000000000000000000000000000000001",
+  "111000000000000000000000000000000000000000000000",
+  "111000000001111111110000000011111111100000000000",
+  "111000000001111111110000000011111111100000000000",
   "000000000001111111110000000011111111100000000000",
   "000000000001111111110000000011111111100000000000",
   "000000000001111111110000000011111111100000000000",
@@ -305,19 +314,19 @@ const MAP_DEFAULT = [
   "000000000000000000000000000000000000000000222222",
   "000000000000000000000000000000000000000000222222",
   "000000000000000000000000000000000000000000222222",
-  "000000000000000000333333333333000000000000222222",
-  "000000000000000000333333333333000000000000222222",
-  "000000000000000000333333333333000000000000222222"
+  "000000000000000000111111111111000000000000222222",
+  "000000000000000000111111111111000000000000222222",
+  "000000000000000000111111111111000000000000222222"
 ];
 
 const N = 48, SUB = 5, N2 = N * SUB;   /* 48×48 大格 / 240×240 厘米格 */
 const MAP_MM = 2400, CELL = 50;
 let   BORDER = 5;          /* 与固件 MAP_BORDER_CELLS 一致，可在界面里改 */
-const CLEAR  = 4;          /* 硬底线，与 g_map_clear_cells 一致
+const CLEAR  = 0;          /* 硬底线，与 g_map_clear_cells 一致
                               (离线实测: 提到 5 格会封死通道, 10 点里 5 个 A* 失败) */
 /* 2026-11-29 与固件 AStar.h 一一对应：软性离墙代价, dist>=margin 处饱和为 0 */
 const WALL_MARGIN = 6;    /* = ASTAR_WALL_MARGIN (300mm) */
-const WALL_W      = 2;    /* = ASTAR_WALL_W */
+const WALL_W      = 3;    /* = ASTAR_WALL_W */
 /* 2026-11-29 与固件 AStar.c 同步：A* 只用 4 邻域，输出路径强制横平竖直，
    所有拐角都是 90 度；实车用 yaw_mode=3 纯追踪把拐角走成圆弧。 */
 
@@ -730,6 +739,8 @@ bgImg.src='地图.png';
 let PLAN=null;              /* {legs:[{pts,ok,reason,hard,soft}], pts, ok, hard, soft, len, turns} */
 let mode='wp', brush=1;
 let selWp=-1, hoverW=null, dragWp=-1, panning=false, panLast=null, rBtn=null, movedPx=0, painting=false;
+/* G32: 实际轨迹（世界坐标点） */
+let trace=[], tracing=false;
 
 const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
 const stage=document.getElementById('stage');
@@ -761,7 +772,17 @@ function recompute(){
       legs.push({pts:[cur],ok:true,hard:false,soft:false,out:false,len:0,reason:'',snapWarn:false});
       continue;
     }
-    const r=planLeg(cur,to);
+    let r;
+    if(document.getElementById('pureLine') && document.getElementById('pureLine').checked){
+      /* 纯连线：两点直线；沿段每 100mm 补点，让车体投影铺满整条线 */
+      const seg=[{x:cur.x,y:cur.y}];
+      const dd=Math.hypot(to.x-cur.x,to.y-cur.y);
+      const nn=Math.max(1,Math.ceil(dd/100));
+      for(let q=1;q<=nn;q++) seg.push({x:cur.x+(to.x-cur.x)*q/nn, y:cur.y+(to.y-cur.y)*q/nn});
+      r={ok:centerLineFree(cur,to), pts:seg, snapWarn:false, reason:'', hard:false, soft:false, out:false};
+    } else {
+      r=planLeg(cur,to);
+    }
     let lh=false, ls=false, lo=false, ll=0, hdIn=yaw;
     for(let k=1;k<r.pts.length;k++){
       const A=r.pts[k-1],B=r.pts[k];
@@ -1076,6 +1097,48 @@ function draw(){
     }
   });
 
+  /* --- G32: 实际轨迹 + 车体轮廓扫掠 --- */
+  if(trace.length>1){
+    ctx.beginPath();
+    trace.forEach((p,i)=>{ const X=sx(p.x),Y=sy(p.y); i?ctx.lineTo(X,Y):ctx.moveTo(X,Y); });
+    ctx.strokeStyle='rgba(0,200,255,.85)'; ctx.lineWidth=2; ctx.stroke();
+
+    let acc=1e9, last=trace[0];
+    for(let i=1;i<trace.length;i++){
+      const cur=trace[i];
+      acc += Math.hypot(cur.x-last.x, cur.y-last.y);
+      if(acc>=40){
+        acc=0;
+        const hd=Math.atan2(cur.y-last.y, cur.x-last.x);
+        const hit=carHit(cur.x,cur.y,hd);
+        const col = hit.hard ? 'rgba(240,48,48,0.28)'
+                  : hit.soft ? 'rgba(240,160,64,0.26)'
+                             : 'rgba(48,200,96,0.20)';
+        drawCar(cur.x,cur.y,hd,col);
+      }
+      last=cur;
+    }
+    /* 首尾标记 */
+    const A=trace[0], B=trace[trace.length-1];
+    ctx.fillStyle='#00c8ff';
+    ctx.beginPath(); ctx.arc(sx(A.x),sy(A.y),5,0,7); ctx.fill();
+    ctx.fillStyle='#ff8f1f';
+    ctx.beginPath(); ctx.arc(sx(B.x),sy(B.y),5,0,7); ctx.fill();
+  }
+
+  /* --- 跟随光标的无限远十字架 --- */
+  if(hoverW && hoverW.x>=0 && hoverW.x<=MAP_MM && hoverW.y>=0 && hoverW.y<=MAP_MM){
+    const CX=sx(Math.round(hoverW.x)), CY=sy(Math.round(hoverW.y));
+    ctx.save();
+    ctx.lineWidth=1;
+    ctx.strokeStyle='rgba(0,0,0,0.65)';
+    ctx.beginPath();
+    ctx.moveTo(CX, RULER_H); ctx.lineTo(CX, Hpx);
+    ctx.moveTo(RULER_W, CY); ctx.lineTo(Wpx, CY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   /* --- 光标 --- */
   if(hoverW && hoverW.x>=0 && hoverW.x<=MAP_MM && hoverW.y>=0 && hoverW.y<=MAP_MM){
     const X=sx(Math.floor(hoverW.x/10)*10), Y=sy((Math.floor(hoverW.y/10)+1)*10);
@@ -1230,14 +1293,24 @@ function buildExport(){
     return;
   }
 
-  /* target 模式 */
+  /* target 模式 —— G57: 按拐角自动分 <<p>>(停) / <<n>>(不停) */
   const lines=[`<<q ${Math.round(S0.x)} ${Math.round(S0.y)} 90>>`];
   let lastF=null;
-  wps.forEach(w=>{
-    const m=sub2mm(w.r2,w.c2);
-    const f=(w.hdg===null||w.hdg===undefined)?999:Number(w.hdg);
+  const pts = wps.map(w=>sub2mm(w.r2,w.c2));
+  pts.forEach((m,i)=>{
+    const f=(wps[i].hdg===null||wps[i].hdg===undefined)?999:Number(wps[i].hdg);
     if(f!==lastF){ lines.push(`<<f ${f}>>`); lastF=f; }
-    lines.push(`<<p ${m.x} ${m.y}>>`);
+    /* 判断是否拐点：前后两段方向夹角 */
+    let isCorner=true;
+    if(i>0 && i<pts.length-1){
+      const a=pts[i-1], b=pts[i], c=pts[i+1];
+      const d1=Math.atan2(b.y-a.y,b.x-a.x);
+      const d2=Math.atan2(c.y-b.y,c.x-b.x);
+      let dd=Math.abs(((d2-d1)%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI);
+      dd=Math.PI-dd;                      /* 0=同向, PI=反向 */
+      isCorner = dd > 15*Math.PI/180;
+    }
+    lines.push((isCorner?`<<p ${m.x} ${m.y}>>`:`<<n ${m.x} ${m.y}>>`));
   });
   lines.push(`<<f 999>>`);
   lines.push(`<<p ${Math.round(E0.x)} ${Math.round(E0.y)}>>`);
@@ -1269,11 +1342,65 @@ function setMode(m){
   document.getElementById('mWp').classList.toggle('on',m==='wp');
   document.getElementById('mPaint').classList.toggle('on',m==='paint');
   document.getElementById('mErase').classList.toggle('on',m==='erase');
-  cv.style.cursor = m==='wp' ? 'crosshair' : 'cell';
+  document.getElementById('mTrace').classList.toggle('on',m==='trace');
+  cv.style.cursor = (m==='wp'||m==='trace') ? 'crosshair' : 'cell';
 }
 document.getElementById('mWp').onclick=()=>setMode('wp');
 document.getElementById('mPaint').onclick=()=>setMode('paint');
 document.getElementById('mErase').onclick=()=>setMode('erase');
+document.getElementById('mTrace').onclick=()=>setMode('trace');
+document.getElementById('traceClear').onclick=()=>{ trace=[]; draw(); };
+document.getElementById('traceCopy').onclick=()=>{
+  if(trace.length<2){ alert('还没画轨迹'); return; }
+  const arr=trace.map(p=>[Math.round(p.x),Math.round(p.y)]);
+  const txt=JSON.stringify(arr);
+  const done=()=>alert('已复制 '+arr.length+' 个点，直接粘给我就行');
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(done).catch(()=>{
+      document.getElementById('out').value=txt;
+      alert('浏览器不让写剪贴板，已放进下方「串口命令」框，手动复制');
+    });
+  } else {
+    document.getElementById('out').value=txt;
+    alert('已放进下方「串口命令」框，手动复制');
+  }
+};
+if(document.getElementById('pureLine'))
+  document.getElementById('pureLine').onchange=()=>{ recompute(); draw(); };
+document.getElementById('traceAsWp').onclick=()=>{
+  if(trace.length<3){ alert('先画一条路线'); return; }
+  /* 抽稀：每 STEP mm 取一个点，首尾必留 */
+  const STEP=100, out=[];
+  let last=trace[0];
+  out.push([Math.round(last.x),Math.round(last.y)]);
+  for(let i=1;i<trace.length;i++){
+    const p=trace[i];
+    if(Math.hypot(p.x-last.x,p.y-last.y)>=STEP){
+      out.push([Math.round(p.x),Math.round(p.y)]);
+      last=p;
+    }
+  }
+  const e=trace[trace.length-1];
+  const lastO=out[out.length-1];
+  if(Math.hypot(e.x-lastO[0],e.y-lastO[1])>10) out.push([Math.round(e.x),Math.round(e.y)]);
+
+  const lines=['# 手绘路线 -> 航点（%d 点，间隔约 %dmm）' % (out.length, STEP)];
+  lines.push('<<q %d %d 90>>' % (out[0][0], out[0][1]));
+  lines.push('<<f 999>>');
+  for(const p of out) lines.push('<<p %d %d>>' % (p[0], p[1]));
+  document.getElementById('out').value=lines.join('\n');
+  alert('已生成 '+out.length+' 个航点，在下方「串口命令」框里复制');
+};
+document.getElementById('traceShot').onclick=()=>{
+  if(trace.length<2){ alert('还没画轨迹'); return; }
+  cv.toBlob(b=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(b);
+    a.download='实际轨迹.png';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  },'image/png');
+};
 
 document.querySelectorAll('.sw').forEach(b=>{
   b.onclick=()=>{
@@ -1315,6 +1442,11 @@ cv.addEventListener('mousedown',e=>{
     return;
   }
 
+  /* G32: 画实际轨迹 */
+  if(mode==='trace'){
+    trace=[{x:w.x,y:w.y}]; tracing=true; draw(); return;
+  }
+
   /* 选点模式 */
   const nearMM=p=>({x:Math.round(Math.max(0,Math.min(MAP_MM,p.x))),
                     y:Math.round(Math.max(0,Math.min(MAP_MM,p.y)))});
@@ -1341,6 +1473,7 @@ cv.addEventListener('mousemove',e=>{
   hoverW=w;
 
   if(painting){ if(paintAt(w)){ rebuild(); recompute(); buildMapOut(); } draw(); return; }
+  if(tracing){ trace.push({x:w.x,y:w.y}); draw(); return; }
 
   if(panning&&panLast){
     view.x+=p.px-panLast.x; view.y+=p.py-panLast.y;
@@ -1370,6 +1503,7 @@ cv.addEventListener('mousemove',e=>{
 });
 
 cv.addEventListener('mouseup',e=>{
+  if(tracing){ tracing=false; return; }
   if(e.button===1){ panning=false; panLast=null; cv.style.cursor=mode==='wp'?'crosshair':'cell'; draw(); return; }
   if(e.button===2&&rBtn){
     if(movedPx<=3){
