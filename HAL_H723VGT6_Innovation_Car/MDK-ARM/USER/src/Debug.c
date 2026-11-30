@@ -62,7 +62,7 @@ static uint8_t s_need_frame(char cmd)
     case 'v': case 's': case 'd': case 'g': case 'z':
     case 'p': case 'r': case 'k': case 'h': case 'c': case 'w':
     case 'f': case 'R': case 'y': case 'q': case 'a': case 'G': case 'A': case 'T':
-    case 'D': case 'S': case 'M': case 'X': case 'I':
+    case 'D': case 'S': case 'M': case 'X': case 'I': case 'O':
         return 1;
     }
     return 0;
@@ -125,6 +125,9 @@ static void s_help(void)
     printf(" M E                强制重新请求使能 4340 (yaw 不动的恢复手段)\r\n");
     printf(" M S                中止自动流程(放料/卸料/夹取都停)\r\n");
     printf("   例: <<M A 3000 6000>>  <<M Y 90>>  <<M Y 40 120>>  <<M Q>>\r\n");
+    printf(" ---- 5x5 big cell obstacle ----\r\n");
+    printf(" O i j [0]          block / clear big cell (i=0 bottom..4 top, j=0 left..4 right)\r\n");
+    printf(" O                  show 5x5 mask;     O c = clear all\r\n");
     printf("------------------------------------------\r\n");
 }
 
@@ -424,6 +427,34 @@ static void s_exec(char *ln, uint8_t framed)
     {
         int on = s_atoi(&p);
         Nav_RouteStart((uint8_t)(on > 0 ? on : 0));   /* 1/2 选路线, 0 停 */
+        break;
+    }
+
+    case 'O':
+    {
+        int i, j, on = 1;
+        char *q = p;
+
+        while (*q == ' ' || *q == ',') q++;
+        if (*q == 0)                       /* <<O>>   只看当前 5x5 封锁表 */
+        {
+            Nav_PrintObstacles();
+            break;
+        }
+        if (*q == 'c' || *q == 'C')        /* <<O c>>  全部解除 */
+        {
+            Nav_ClearObstacles();
+            break;
+        }
+        i = s_atoi(&p);
+        j = s_atoi(&p);
+        {
+            char *q2 = p;
+            while (*q2 == ' ' || *q2 == ',') q2++;
+            if (*q2 == '-' || (*q2 >= '0' && *q2 <= '9')) on = (s_atoi(&p) != 0);
+        }
+        if (!Nav_SetObstacle((uint8_t)i, (uint8_t)j, (uint8_t)(on ? 1 : 0)))
+            printf("# O: i,j must be 0..4  (i=0 bottom..4 top, j=0 left..4 right)\r\n");
         break;
     }
 

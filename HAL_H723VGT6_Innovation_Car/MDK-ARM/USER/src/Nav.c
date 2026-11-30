@@ -78,6 +78,7 @@ static float   s_tx[NAV_WP_MAX];
 static float   s_ty[NAV_WP_MAX];
 static uint8_t s_tn = 0;
 static uint8_t s_task_valid = 0;      /* 1 = s_ttask 由航线装载生成, 可信 */
+static uint8_t s_load_bad = 0;        /* 1 = 有作业点被障碍盖住/不可达, 不许起跑 */      /* 1 = s_ttask 由航线装载生成, 可信 */
 static uint8_t s_ttask[NAV_WP_MAX];   /* 与 s_tx/s_ty 平行: 1 = 任务点(到点停车) */
 static uint8_t s_wtask[NAV_WP_MAX];   /* 运行时的任务标记(中断只读) */
 #define NAV_GUIDE_MAX  40
@@ -1415,6 +1416,78 @@ uint8_t Nav_PlanToMm(float x_mm, float y_mm)
     return ok;
 }
 
+/* ---------------- 5x5 大格障碍封锁 (2026-11-30) ----------------
+   视觉/上位机扫到障碍物落在哪个大格, 就把那一整块封掉:
+   地图重建 -> 下一次 <<R>> 规划时 A* 绕开整块。
+   正在跑图时收到新障碍物会先停车: 已经装好的航点表里没有这个障碍。 */
+uint8_t Nav_SetObstacle(uint8_t i, uint8_t j, uint8_t on)
+{
+    float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+
+    if (!AStar_SetBigBlock((int)i, (int)j, on)) return 0;
+    Map_Init();
+    AStar_BigRect((int)i, (int)j, &x0, &y0, &x1, &y1);
+
+    if (s_route_on)
+    {
+        s_route_on = 0;
+        s_route_mode_restore();
+        g_force_strafe = 0;
+        Nav_Stop();
+        printf("# obstacle: route STOPPED (waypoint table is stale) -> re-send <<R 1>>\r\n");
+    }
+    printf("# obstacle %s big[%d][%d]  x=%.0f..%.0f  y=%.0f..%.0f\r\n",
+           on ? "BLOCK" : "clear", (int)i, (int)j, x0, x1, y0, y1);
+    return 1;
+}
+
+void Nav_ClearObstacles(void)
+{
+    AStar_ClearBigBlock();
+    Map_Init();
+    if (s_route_on)
+    {
+        s_route_on = 0;
+        s_route_mode_restore();
+        g_force_strafe = 0;
+        Nav_Stop();
+        printf("# obstacle: route STOPPED -> re-send <<R 1>>\r\n");
+    }
+    printf("# obstacles cleared\r\n");
+}
+
+/* 打印 5x5 封锁表: 1 = 固定障碍, 2 = 本次封锁, 0 = 可走 */
+void Nav_PrintObstacles(void)
+{
+    int i, j;
+
+    printf("# 5x5 big cells (i=0 bottom .. 4 top, j=0 left .. 4 right)\r\n");
+    for (i = BIG_N - 1; i >= 0; i--)
+    {
+        printf("#   ");
+        for (j = 0; j < BIG_N; j++)
+        {
+            float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+            int rc, cc;
+            char ch;
+
+            if (AStar_GetBigBlock(i, j))
+            {
+                ch = '2';
+            }
+            else
+            {
+                AStar_BigRect(i, j, &x0, &y0, &x1, &y1);
+                rc = MAP_N - (int)(((y0 + y1) * 0.5f) / MAP_CELL_MM);
+                cc = (int)(((x0 + x1) * 0.5f) / MAP_CELL_MM);
+                ch = (Map_Kind(rc, cc) == 1) ? '1' : '0';
+            }
+            printf("%c", ch);
+        }
+        printf("   i=%d\r\n", i);
+    }
+}
+
 uint8_t Nav_PlanToZone(uint8_t kind, uint8_t idx)
 {
     uint8_t r = 0, c = 0;
@@ -1672,6 +1745,7 @@ static void s_line_route_load(void)
     float dev_max = 0.0f;
     uint8_t astar_legs = 0;
 
+    s_load_bad = 0;
     s_tn = 0;
     s_tx[0] = cx;  s_ty[0] = cy;  s_ttask[0] = 0;  s_tn = 1;
 
@@ -1811,13 +1885,24 @@ static void s_line_route_load(void)
                         k = m;
                     }
 
-                    /* 终点一律用精确 mm: (tx,ty) 落在同一格里, 改坐标不会跑出可走格。
-                       这一步很关键: 不改的话每个停靠点都停在格心(和图上差 12.5mm),
-                       下一段开头还得再横移 12.5mm 去对线 -> 又变成一个碎段。 */
+                    /* 终点用精确 mm: (tx,ty) 落在同一格里, 改坐标不会跑出可走格。
+                       前提是这一格本身可走 —— 如果障碍正好盖住了作业点,
+                       硬改坐标会让车往障碍物里开, 那就保留最后一个可走格并标记降级。 */
                     if (s_tn > 1)
                     {
-                        s_tx[s_tn - 1] = tx;
-                        s_ty[s_tn - 1] = ty;
+                        int tr, tc;
+                        s_xy_to_cell(tx, ty, &tr, &tc);
+                        if (Map_Free(tr, tc))
+                        {
+                            s_tx[s_tn - 1] = tx;
+                            s_ty[s_tn - 1] = ty;
+                        }
+                        else
+                        {
+                            if (task) s_load_bad = 1;
+                            printf("# route%d WARN: target %d (%.0f,%.0f) is INSIDE an obstacle, stop at (%.0f,%.0f)\r\n",
+                                   rt_id, i + 1, tx, ty, s_tx[s_tn - 1], s_ty[s_tn - 1]);
+                        }
                         s_ttask[s_tn - 1] = task;   /* 停靠点: 坐标怎么调整都还是任务点 */
                     }
                     appended = 1;
@@ -1832,6 +1917,7 @@ static void s_line_route_load(void)
 
         if (!appended)
         {
+            if (task) s_load_bad = 1;
             printf("# route%d WARN: target %d (%.0f,%.0f) unreachable, SKIPPED\r\n",
                    rt_id, i + 1, tx, ty);
         }
@@ -1958,6 +2044,16 @@ void Nav_RouteStart(uint8_t which)
         printf("# route%d: yaw_mode -> 2 (stop-turn-go, no strafe), saved %d\r\n",
                rt_id, s_route_mode_saved);
         s_line_route_load();
+        if (s_load_bad)
+        {
+            /* 有作业点被障碍盖住 / 规划不到: 宁可不跑, 也不要少停一站还跑完 */
+            s_route_on = 0;
+            s_route_mode_restore();
+            Nav_Stop();
+            printf("# route%d REFUSED: a task station is blocked by an obstacle. Send <<O>> to check the 5x5 mask.\r\n",
+                   rt_id);
+            return;
+        }
         s_commit();
         printf("# route%d LINE mode: %d targets -> %d waypoints (L-merged)\r\n",
                rt_id, rt_n, s_tn);

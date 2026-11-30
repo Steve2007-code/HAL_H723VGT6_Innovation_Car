@@ -10,6 +10,11 @@
 #include <string.h>
 
 typedef struct { int dummy; } TIM_HandleTypeDef;
+typedef struct { int dummy; } SPI_HandleTypeDef;
+typedef struct { int dummy; } UART_HandleTypeDef;
+typedef struct { int dummy; } GPIO_TypeDef;
+typedef struct { int dummy; } DMA_HandleTypeDef;
+typedef int HAL_StatusTypeDef;
 
 /* CMSIS 关中断: PC 上无意义, 空实现 */
 static inline void __disable_irq(void) {}

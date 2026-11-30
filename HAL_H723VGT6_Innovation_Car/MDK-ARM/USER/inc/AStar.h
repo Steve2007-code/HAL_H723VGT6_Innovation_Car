@@ -52,4 +52,17 @@ uint8_t AStar_GuideOn(void);
 float   AStar_GuideDistMm(int r, int c);   /* 该格到参考线的距离(mm), 诊断用 */
 float   AStar_PathDevMm(void);             /* 上次 A* 结果对参考线的最大偏离(mm) */
 
+/* ---- 5x5 大格封锁 (2026-11-30) ----
+   场地按"3 条通道 + 2 条障碍带"切成 5x5 = 25 个大格, 分界线正好压在地图格边界上:
+     X: 0 550 1000 1425 1875 2400        Y: 0 500 1000 1400 1850 2400
+   固定四块障碍占 (1,1)(1,3)(3,1)(3,3)。新扫到的障碍只要落进某一大格,
+   就把这一整格标成 kind=6(实体), 让 A* 绕开整块, 而不是贴着障碍物边边蹭。
+   i: 0=最下(y 小) .. 4=最上      j: 0=最左(x 小) .. 4=最右
+   注意: 只改了 s_big_block 掩码, 真正生效要重新 Map_Init() (Nav_SetObstacle 里做)。 */
+#define BIG_N   5
+uint8_t AStar_SetBigBlock(int i, int j, uint8_t on);   /* 1=成功 0=越界 */
+uint8_t AStar_GetBigBlock(int i, int j);
+void    AStar_ClearBigBlock(void);
+void    AStar_BigRect(int i, int j, float *x0, float *y0, float *x1, float *y1);
+
 #endif

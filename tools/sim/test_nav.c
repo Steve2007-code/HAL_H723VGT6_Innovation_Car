@@ -240,6 +240,96 @@ int main(void)
     }
     else chk(0, "Nav_PlanToMm must succeed");
 
+    /* ---------------- 4) 5x5 大格封锁 (避障) ---------------- */
+    printf("=== 5x5 big-cell block ===\n");
+    {
+        float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+        int r, c, ok_inside = 1;
+        int n, k, bad, minr, maxr;
+
+        Nav_ClearObstacles();
+        chk(Nav_SetObstacle(2, 2, 1) == 1, "block big cell (2,2)");
+        AStar_BigRect(2, 2, &x0, &y0, &x1, &y1);
+        printf("big(2,2): x %.0f..%.0f  y %.0f..%.0f\n", x0, x1, y0, y1);
+
+        for (r = 0; r < MAP_N; r++)
+        {
+            for (c = 0; c < MAP_N; c++)
+            {
+                float cx = ((float)c + 0.5f) * MAP_CELL_MM;
+                float cy = ((float)(MAP_N - 1 - r) + 0.5f) * MAP_CELL_MM;
+                if (cx > x0 && cx < x1 && cy > y0 && cy < y1 && Map_Free(r, c))
+                    ok_inside = 0;
+            }
+        }
+        chk(ok_inside, "every cell inside the blocked big cell must be unusable");
+        chk(Map_Free(46, 14) == 1 && Map_Free(46, 83) == 1,
+            "corridor cells outside the block must stay usable");
+
+        /* 左十字 -> 右十字: 直线被中心大格截断, A* 必须绕 */
+        n = AStar_Search(46, 14, 46, 83, s_cells, MAP_CELLS);
+        check_path(n, "blocked 46,14 -> 46,83");
+        bad = 0; minr = 999; maxr = -1;
+        for (k = 0; k < n; k++)
+        {
+            int rr = s_cells[2 * k], cc = s_cells[2 * k + 1];
+            if (rr < minr) minr = rr;
+            if (rr > maxr) maxr = rr;
+            if (rr >= 40 && rr <= 55 && cc >= 40 && cc <= 56) bad++;
+        }
+        printf("detour rows %d..%d, cells inside the block = %d\n", minr, maxr, bad);
+        chk(bad == 0, "A* must not enter the blocked big cell");
+        chk(minr < 40 || maxr > 55, "A* must actually go around the blocked band");
+
+        /* 带障碍重新装航线: 任何一段采样都不能落进封锁格 */
+        Nav_SetPoseMm(2250.0f, 150.0f, 90.0f);
+        s_route_bind(1);
+        s_line_route_load();
+        s_commit();
+        {
+            int i2, bad2 = 0;
+            for (i2 = 1; i2 < (int)s_tn; i2++)
+            {
+                float ax = s_tx[i2 - 1], ay = s_ty[i2 - 1];
+                float bx = s_tx[i2],     by = s_ty[i2];
+                float len = sqrtf((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+                int steps = (int)(len / 10.0f) + 1;
+                for (k = 0; k <= steps; k++)
+                {
+                    float tt = (float)k / (float)steps;
+                    int rr, cc;
+                    s_xy_to_cell(ax + (bx - ax) * tt, ay + (by - ay) * tt, &rr, &cc);
+                    if (!Map_Free(rr, cc)) bad2++;
+                }
+            }
+            printf("blocked route: %d waypoints, samples in blocked cells = %d\n",
+                   (int)s_tn, bad2);
+            chk(bad2 == 0, "no planned leg may pass through a blocked cell");
+        }
+
+        /* 障碍盖住作业点(1200,400) 时: 装载必须标记降级, 起跑必须被拒绝 */
+        Nav_SetObstacle(0, 2, 1);
+        Nav_SetPoseMm(2250.0f, 150.0f, 90.0f);
+        Nav_RouteStart(1);
+        chk(s_load_bad == 1, "a blocked task station must set s_load_bad");
+        chk(g_nav_state != NAV_RUN, "a blocked route must be refused, not started");
+        {
+            int i3, bad3 = 0;
+            for (i3 = 0; i3 < (int)s_tn; i3++)
+            {
+                int rr, cc;
+                s_xy_to_cell(s_tx[i3], s_ty[i3], &rr, &cc);
+                if (!Map_Free(rr, cc)) bad3++;
+            }
+            printf("blocked-station route: %d waypoints, waypoints inside obstacles = %d\n",
+                   (int)s_tn, bad3);
+            chk(bad3 == 0, "no waypoint may sit inside an obstacle");
+        }
+
+        Nav_ClearObstacles();
+        chk(Map_Free(48, 48) == 1, "clearing obstacles restores the map");
+    }
+
     printf("RESULT %s (%d)\n", s_fail ? "FAIL" : "PASS", s_fail);
     return s_fail ? 1 : 0;
 }

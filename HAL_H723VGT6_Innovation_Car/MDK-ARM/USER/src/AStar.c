@@ -119,6 +119,11 @@ static uint16_t s_q[MAP_CELLS];         /* BFS 队列 */
 
 #define IDX(r, c)   ((r) * MAP_N + (c))
 
+/* 5x5 大格分界线(世界 mm), 与 MAP_DATA 里四块障碍的边界严格对齐 */
+static const uint16_t s_big_x[BIG_N + 1] = { 0u, 550u, 1000u, 1425u, 1875u, 2400u };
+static const uint16_t s_big_y[BIG_N + 1] = { 0u, 500u, 1000u, 1400u, 1850u, 2400u };
+static uint8_t        s_big_block[BIG_N][BIG_N];
+
 /* 2026-11-29: A* 失败原因分级, 供 Nav.c 打印区分「不可达」与「起终点被膨胀吃掉」 */
 uint8_t g_astar_fail_why = 0;
 
@@ -145,6 +150,31 @@ void Map_Init(void)
             k = (uint8_t)(MAP_DATA[r][c] - '0');
             s_kind[IDX(r, c)] = k;
             s_dist[IDX(r, c)] = 99;
+        }
+    }
+
+    /* 5x5 大格封锁 -> kind=6(实体). 必须放在距离场/可规划表之前算,
+       这样整块都参与离墙膨胀, A* 不会贴着障碍物边边蹭过去。 */
+    {
+        int bi, bj;
+        for (bi = 0; bi < BIG_N; bi++)
+        {
+            for (bj = 0; bj < BIG_N; bj++)
+            {
+                int c0, c1, r0, r1;
+                if (!s_big_block[bi][bj]) continue;
+                c0 = (int)((float)s_big_x[bj] / MAP_CELL_MM);
+                c1 = (int)((float)s_big_x[bj + 1] / MAP_CELL_MM);
+                r0 = MAP_N - (int)((float)s_big_y[bi + 1] / MAP_CELL_MM);
+                r1 = MAP_N - (int)((float)s_big_y[bi] / MAP_CELL_MM);
+                for (r = r0; r < r1; r++)
+                {
+                    for (c = c0; c < c1; c++)
+                    {
+                        s_kind[IDX(r, c)] = 6;
+                    }
+                }
+            }
         }
     }
 
@@ -192,7 +222,7 @@ void Map_Init(void)
         {
             k = s_kind[IDX(r, c)];
             s_free[IDX(r, c)] = 0;
-            if (k == 1 || k == 3 || k == 4 || k == 5) continue;
+            if (k == 1 || k == 3 || k == 4 || k == 5 || k == 6) continue;
             if (s_dist[IDX(r, c)] < g_map_clear_cells) continue;
             /* 离地图边界不足 3 格的不许走(车体会出界)。
                例外: 启停区(kind 2) 是车的合法停放位置, 不设边界限制 ——
@@ -405,6 +435,33 @@ float AStar_GuideDistMm(int r, int c)
 }
 
 float AStar_PathDevMm(void) { return s_path_dev_mm; }
+
+uint8_t AStar_SetBigBlock(int i, int j, uint8_t on)
+{
+    if (i < 0 || i >= BIG_N || j < 0 || j >= BIG_N) return 0;
+    s_big_block[i][j] = on ? 1u : 0u;
+    return 1;
+}
+
+uint8_t AStar_GetBigBlock(int i, int j)
+{
+    if (i < 0 || i >= BIG_N || j < 0 || j >= BIG_N) return 0;
+    return s_big_block[i][j];
+}
+
+void AStar_ClearBigBlock(void)
+{
+    memset(s_big_block, 0, sizeof(s_big_block));
+}
+
+void AStar_BigRect(int i, int j, float *x0, float *y0, float *x1, float *y1)
+{
+    if (i < 0 || i >= BIG_N || j < 0 || j >= BIG_N) return;
+    if (x0) *x0 = (float)s_big_x[j];
+    if (x1) *x1 = (float)s_big_x[j + 1];
+    if (y0) *y0 = (float)s_big_y[i];
+    if (y1) *y1 = (float)s_big_y[i + 1];
+}
 
 /* 曼哈顿启发(x10). 只算"还要走几格", 不含贴墙/参考线代价 ->
    可采纳, A* 返回的一定是"我们定义的那个代价"下的最短路。 */

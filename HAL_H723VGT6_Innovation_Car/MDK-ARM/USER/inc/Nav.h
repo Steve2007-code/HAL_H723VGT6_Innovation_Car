@@ -102,4 +102,10 @@ void    Nav_RoutePoll(void);        /* 主循环调用: 到点后推进下一点 */
 uint8_t Nav_RouteBusy(void);
 uint8_t Nav_RouteIndex(void);
 
+/* 5x5 大格障碍封锁 (2026-11-30): 详细分界见 AStar.h 的 BIG_N 注释。
+   调用后地图整张重建(距离场/可规划表), 正在跑图会先把车停住。 */
+uint8_t Nav_SetObstacle(uint8_t i, uint8_t j, uint8_t on);
+void    Nav_ClearObstacles(void);
+void    Nav_PrintObstacles(void);
+
 #endif
