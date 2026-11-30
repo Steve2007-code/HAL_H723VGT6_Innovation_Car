@@ -191,6 +191,14 @@
         <button id="hdgApply">应用</button>
       </div>
       <div class="tip" id="hdgTip" style="margin-top:6px">未选中航点。</div>
+      <div class="row" style="margin-top:6px" id="typeRow">
+        <span style="color:var(--dim);font-size:12px">点类型</span>
+        <button data-type="0">普通</button>
+        <button data-type="1">扫码</button>
+        <button data-type="2">夹取</button>
+        <button data-type="3">初加工</button>
+        <button data-type="4">暂存</button>
+      </div>
     </div>
 
     <!-- ============ 分段明细 ============ -->
@@ -674,6 +682,19 @@ function carHit(cx,cy,hd){
   return {hard,soft:soft||out,out};
 }
 
+/* G24: 中心线判定 —— 只要车体中心经过的格子都在可走区(FREE)就算通。
+   每 12mm 采样一次，比只查端点稳。用户要求：判定看中心，不看整车体投影。 */
+function centerLineFree(A,B){
+  const d=Math.hypot(B.x-A.x,B.y-A.y);
+  const n=Math.max(1,Math.floor(d/12));
+  for(let i=0;i<=n;i++){
+    const t=i/n;
+    const q=xy2cell(A.x+(B.x-A.x)*t, A.y+(B.y-A.y)*t);
+    if(!mapFree(q.r,q.c)) return false;
+  }
+  return true;
+}
+
 /* 沿一段直线扫掠检查：车头始终对着行进方向 */
 function segSweep(A,B,hdOverride){
   const d=Math.hypot(B.x-A.x,B.y-A.y);
@@ -700,7 +721,12 @@ function segSweep(A,B,hdOverride){
 let start={x:2225, y:175};
 let end  ={...start};
 let closed=true;
-let wps=[];                 /* {r2,c2,hdg} */
+let wps=[];                 /* {r2,c2,hdg,type}  type:0普通 1扫码 2夹取 3初加工 4暂存 */
+/* G28: 真实场地照片作为底图（铺满 2400x2400，格子半透明叠在上面） */
+const bgImg=new Image();
+bgImg.onload=()=>{ try{ draw(); }catch(e){} };
+bgImg.onerror=()=>{ console.warn('bg 地图.png 加载失败'); };
+bgImg.src='地图.png';
 let PLAN=null;              /* {legs:[{pts,ok,reason,hard,soft}], pts, ok, hard, soft, len, turns} */
 let mode='wp', brush=1;
 let selWp=-1, hoverW=null, dragWp=-1, panning=false, panLast=null, rBtn=null, movedPx=0, painting=false;
@@ -746,8 +772,8 @@ function recompute(){
       const strafe = (k===r.pts.length-1) && (d<=60);
       const effDir = strafe ? hdIn : dir;
       const sw=segSweep(A,B,effDir);
-      if(sw.hard) lh=true;
-      if(sw.soft) ls=true;
+      /* G24: 判定只看中心线是否在可走区；车体投影仅保留"探出场地"提示 */
+      if(!centerLineFree(A,B)) lh=true;
       if(sw.out) lo=true;
       if(prevDir!==null && !strafe){
         let dd=((dir-prevDir)%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI;
@@ -895,7 +921,14 @@ function draw(){
   const wx0=Math.max(0,toWorld(0,0).x), wx1=Math.min(MAP_MM,toWorld(Wpx,0).x);
   const wy1=Math.min(MAP_MM,toWorld(0,0).y), wy0=Math.max(0,toWorld(0,Hpx).y);
 
-  /* --- 底图 --- */
+  /* --- G28: 真实照片底图 --- */
+  if(bgImg.complete && bgImg.naturalWidth>0){
+    ctx.globalAlpha=1.0;
+    ctx.drawImage(bgImg, sx(0), sy(MAP_MM), MAP_MM*S(), MAP_MM*S());
+  }
+
+  /* --- 底图（格子半透明，能看到下面的照片） --- */
+  ctx.save(); ctx.globalAlpha=0.55;
   for(let r=0;r<N;r++){
     const yTop=sy((N-r)*CELL), yBot=sy((N-1-r)*CELL);
     if(yBot<-40||yTop>Hpx+40) continue;
@@ -912,6 +945,7 @@ function draw(){
       }
     }
   }
+  ctx.restore();
 
   /* --- 网格 --- */
   const step10=BASE*10*z;
@@ -1018,7 +1052,7 @@ function draw(){
     const m=sub2mm(p.r2,p.c2), X=sx(m.x), Y=sy(m.y);
     const bad = PLAN && PLAN.legs[i] && !PLAN.legs[i].ok;
     ctx.beginPath(); ctx.arc(X,Y,7,0,7);
-    ctx.fillStyle=bad?'#e03030':'#1f6fd0'; ctx.fill();
+    ctx.fillStyle=bad?'#e03030':(TYPE_COLOR[p.type||0]||'#1f6fd0'); ctx.fill();
     ctx.strokeStyle='#fff'; ctx.lineWidth=1.6; ctx.stroke();
     ctx.fillStyle='#fff'; ctx.font='bold 9.5px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
     ctx.fillText(String(i+1),X,Y+0.5);
@@ -1132,7 +1166,7 @@ function updateSide(){
         ${lg.ok?'':'　<span style="color:#f87171">规划失败:'+lg.reason+'</span>'}
         ${lg.snapWarn?'　<span style="color:#fbbf24">目标格不可规划(固件会吸附)</span>':''}
         ${lg.hard?'　<span style="color:#f87171">车体压实体障碍</span>':(lg.soft?'　<span style="color:#fbbf24">车体压功能区/探出场地</span>':'')}
-        ${(w.hdg!==null&&w.hdg!==undefined)?`　<span style="color:#ff8f1f">到点转 ${w.hdg}°</span>`:''}
+        ${(w.hdg!==null&&w.hdg!==undefined)?`　<span style="color:#ff8f1f">到点转 ${w.hdg}°</span>`:''}${(w.type)?`　<span style="color:#00b5c8">[${TYPE_NAME[w.type]}]</span>`:''}
         </div></div>`;
     }).join('');
   }
@@ -1162,6 +1196,10 @@ function buildExport(){
     txt += `\n};\nstatic const int16_t s_rx_f[NAV_RX_N] =\n{\n`;
     txt += fs.join(', ');
     txt += `\n};\n`;
+    const ts2=[]; wps.forEach(w=>ts2.push(w.type||0)); ts2.push(0);
+    txt += `static const int8_t  s_rx_t[NAV_RX_N] =\n{\n`;
+    txt += ts2.join(', ');
+    txt += `\n};   /* type: 0普通 1扫码 2夹取 3初加工 4暂存 */\n`;
     document.getElementById('out').value=txt;
     return;
   }
@@ -1294,7 +1332,7 @@ cv.addEventListener('mousedown',e=>{
   if(i>=0){ selWp=i; dragWp=i; updateHdgUI(); draw(); return; }
   if(i===-2||i===-3){ return; }
   const s2=mm2sub(w.x,w.y);
-  wps.push({r2:s2.r2,c2:s2.c2,hdg:null});
+  wps.push({r2:s2.r2,c2:s2.c2,hdg:null,type:0});
   selWp=wps.length-1; updateHdgUI(); recompute(); draw();
 });
 
@@ -1455,7 +1493,7 @@ function updateHdgUI(){
   const tip=document.getElementById('hdgTip'), inp=document.getElementById('hdgIn');
   if(selWp<0||selWp>=wps.length){ tip.textContent='未选中航点。点一下航点选中，再设它到点后朝哪。'; inp.value=''; return; }
   const h=wps[selWp].hdg;
-  tip.innerHTML='第 <b>'+(selWp+1)+'</b> 点：'+((h===null||h===undefined)?'<b>自动</b>（跟随行进方向）':'到点后朝 <b>'+h+'°</b>');
+  tip.innerHTML='第 <b>'+(selWp+1)+'</b> 点：'+((h===null||h===undefined)?'<b>自动</b>（跟随行进方向）':'到点后朝 <b>'+h+'°</b>')+'　类型 <b>'+TYPE_NAME[wps[selWp].type||0]+'</b>';
   inp.value=(h===null||h===undefined)?'':h;
 }
 function setHdg(v){
@@ -1463,6 +1501,14 @@ function setHdg(v){
   wps[selWp].hdg=(v===null)?null:Number(v);
   updateHdgUI(); recompute(); draw();
 }
+const TYPE_NAME=['普通','扫码','夹取','初加工','暂存'];
+const TYPE_COLOR=['#1f6fd0','#00b5c8','#e0a000','#7a4fd0','#2fa84f'];
+function setType(v){
+  if(selWp<0||selWp>=wps.length) return;
+  wps[selWp].type=Number(v)||0;
+  updateHdgUI(); draw();
+}
+document.querySelectorAll('[data-type]').forEach(b=>{ b.onclick=()=>setType(b.dataset.type); });
 document.querySelectorAll('[data-hdg]').forEach(b=>{
   b.onclick=()=>setHdg(b.dataset.hdg==='auto'?null:Number(b.dataset.hdg));
 });

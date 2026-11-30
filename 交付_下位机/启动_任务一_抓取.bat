@@ -7,7 +7,7 @@ set "PY=D:\programming\python\python.exe"
 rem 串口号：换 USB 口就会变。本机只有 COM21 是真实 USB 串口，COM4/COM5 是蓝牙虚拟口
 set "COM_PORT=COM27"
 set "BAUD=115200"
-set "CAM=1"
+set "CAM=0"
 rem 640x480 -> 30fps ; 1280x720 -> only 10fps (usb2 bandwidth limit)
 set "RES=640x480"
 rem TASK color code: 1=red 2=yellow 3=blue 4=green 5=black 6=lightblue

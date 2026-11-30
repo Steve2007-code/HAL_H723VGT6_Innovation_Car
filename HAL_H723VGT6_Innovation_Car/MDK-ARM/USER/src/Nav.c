@@ -527,9 +527,12 @@ static void s_wp_next(void)
     }
 }
 
+static uint8_t s_is_task_point(uint8_t idx);   /* G29: stop-turn only at task points */
+
 void Nav_Update(void)
 {
     float ex, ey, d, c, s, bx, by, vx, vy, wz, yaw_err, vlim, vn;
+    uint8_t is_task;
 
     if (g_nav_state == NAV_MANUAL)
     {
@@ -699,6 +702,7 @@ void Nav_Update(void)
 
     /* ---- 航向环: 目标 = 当前段方向 (仅运行段工作) ---- */
     s_yaw_dbg = s_yaw_t;                  /* G4: telemetry = real heading target */
+    is_task = s_is_task_point(s_wpi);           /* G29 */
     yaw_err = Attitude_WrapPi(s_yaw_t - g_pose.yaw);
     wz = s_kp_yaw * yaw_err - s_kd_yaw * g_att.yaw_rate;
 
@@ -706,7 +710,7 @@ void Nav_Update(void)
     if (s_turn_phase != 0 && fabsf(yaw_err) > NAV_TURN_GATE)
         s_turn_phase = 0;              /* 平移中航向跑偏过大 -> 重新停下对准 */
 
-    if (s_turn_phase == 0)
+    if (s_turn_phase == 0 && is_task)
     {
         if (fabsf(yaw_err) > NAV_TURN_GATE ||
             fabsf(g_att.yaw_rate) > NAV_TURN_SETTLE_RATE)
@@ -743,7 +747,7 @@ void Nav_Update(void)
     /* ---- 停稳驻留: 命令零速度, 等实际反馈速度真的归零, 并保持一小段时间 ----
        修 bug: 原来驻留结束后立刻把标志清 0, 下一周期又从头进入驻留,
        结果 120ms 里只有 5ms 在平移 -> 车几乎不动。改成 phase 2 放行后保持。 */
-    if (s_turn_phase == 1)
+    if (s_turn_phase == 1 && is_task)
     {
         if (fabsf(g_chassis.fb_vx) > NAV_SETTLE_V ||
             fabsf(g_chassis.fb_vy) > NAV_SETTLE_V ||
@@ -804,6 +808,7 @@ void Nav_Update(void)
     /* ---- 到点前按距离限速 (减速度 0.8 m/s^2) ---- */
     vlim = sqrtf(2.0f * g_nav_a_dec * d * 0.001f);   /* T: max allowed by braking */
     if (vlim > s_nav_vmax) vlim = s_nav_vmax;
+    if (!is_task) vlim *= 0.55f;             /* G29: roll through corners slower */
     /* G19: S-curve - limit the change of the speed command per 5ms tick */
     {
         float dv = NAV_JERK * 0.005f;                /* 0.02 m/s per tick at J=4 */
@@ -1340,11 +1345,11 @@ static const int16_t s_r1_f[NAV_R1_N] =
              若场地外沿没有护栏/桌面余量足够, 不影响行驶。 ---- */
 static const float   s_r2_x[NAV_R2_N] =
 {
-     2105,  1195,  1175,   315,  1205,  1185,   315,  2250
+     2055,  1195,  1195,   405,  1195,  1195,   405,  2251
 };
 static const float   s_r2_y[NAV_R2_N] =
 {
-     1185,  2065,   355,  1155,  2065,   355,  1165,   136
+     1195,  2055,   355,  1205,  2055,   355,  1205,   135
 };
 static const int16_t s_r2_f[NAV_R2_N] =
 {
@@ -1387,7 +1392,21 @@ static const uint8_t *rt_s;
 static const int16_t *rt_f;
 static uint8_t rt_n  = 0;
 static uint8_t rt_id = 0;
-static uint8_t rt_line = 0;      /* 1 = 该路线为直线模式: 不做 A*, 按标注点直连 */
+static uint8_t rt_line = 0;
+
+/* G29: is waypoint idx one of the real task points? Middle A* corners are
+   rolled through (translate + turn, no stop) to save the 0.8~1.2s per corner. */
+static uint8_t s_is_task_point(uint8_t idx)
+{
+    uint8_t i;
+    if (!rt_x || !rt_y || rt_n == 0) return 1;
+    for (i = 0; i < rt_n; i++)
+    {
+        if (fabsf(s_wpx[idx] - rt_x[i]) < 50.0f &&
+            fabsf(s_wpy[idx] - rt_y[i]) < 50.0f) return 1;
+    }
+    return 0;
+}
 
 /*-----------------------------------------------------------------*
  *  Line-mode route load (2026-11-29, strict orthogonal rewrite)
@@ -1567,7 +1586,7 @@ static void s_route_bind(uint8_t id)
     {
         rt_x = s_r2_x;  rt_y = s_r2_y;  rt_s = 0;        rt_f = s_r2_f;
         rt_n = NAV_R2_N;
-        rt_line = 0;
+        rt_line = 1;
     }
     rt_id = id;
 }
