@@ -7,49 +7,49 @@
 #include "Time.h"
 
 Pose_t  g_pose;
-/* é‡Œç¨‹è®¡æ¯”ä¾‹: 2026-11-21 äºŒæ¬¡æ ‡å®š (0.75 m/s, a=1.0)
-   ç›´çº¿ 2050mm æŒ‡ä»¤: åŸ 0.99 æ—¶å®æµ‹ 2020mm (å°‘ 30mm = 1.46%)
-   æ–°å€¼ = 0.99 * 2020/2050 = 0.9755 -> å¤æµ‹æ­£å¥½ 2050mm, è¯¯å·® <3mm
-   åæ¨æœ‰æ•ˆè½®å¾„ 48.5 * 0.9755/0.99 = 47.79mm (èƒ¶è¾Šå—å‹, æ¯”ç¡¬è½®ç¼˜å° 0.7mm)
-   æ³¨æ„: æ”¹äº†é€Ÿåº¦/åŠ é€Ÿåº¦/åœ°é¢ä¹‹åå¿…é¡»é‡æ ‡, <<c>> å¯ç°åœºæ”¹ */
+/* Àï³Ì¼Æ±ÈÀı: 2026-11-21 ¶ş´Î±ê¶¨ (0.75 m/s, a=1.0)
+   Ö±Ïß 2050mm Ö¸Áî: Ô­ 0.99 Ê±Êµ²â 2020mm (ÉÙ 30mm = 1.46%)
+   ĞÂÖµ = 0.99 * 2020/2050 = 0.9755 -> ¸´²âÕıºÃ 2050mm, Îó²î <3mm
+   ·´ÍÆÓĞĞ§ÂÖ¾¶ 48.5 * 0.9755/0.99 = 47.79mm (½º¹õÊÜÑ¹, ±ÈÓ²ÂÖÔµĞ¡ 0.7mm)
+   ×¢Òâ: ¸ÄÁËËÙ¶È/¼ÓËÙ¶È/µØÃæÖ®ºó±ØĞëÖØ±ê, <<c>> ¿ÉÏÖ³¡¸Ä */
 float   g_odom_scale = 0.9755f;
 
-/* G35b: IMU åŠ é€Ÿåº¦ x ç¼–ç å™¨ äº’è¡¥èåˆï¼ˆåªçºµå‘ï¼Œè¡¥æ‰“æ»‘ï¼‰
-   æ ‡å®š: <<v 0.4 0 0>> -> acc x = -2.358ï¼ˆå‰è¿›ä¸ºè´Ÿï¼Œå–åï¼‰
-   é«˜é€šå»é‡åŠ›/é›¶å -> ç§¯åˆ†æˆé€Ÿåº¦ -> 10% æƒé‡æ ¡æ­£ç¼–ç å™¨é€Ÿåº¦ */
+/* G35b: IMU ¼ÓËÙ¶È x ±àÂëÆ÷ »¥²¹ÈÚºÏ£¨Ö»×İÏò£¬²¹´ò»¬£©
+   ±ê¶¨: <<v 0.4 0 0>> -> acc x = -2.358£¨Ç°½øÎª¸º£¬È¡·´£©
+   ¸ßÍ¨È¥ÖØÁ¦/ÁãÆ« -> »ı·Ö³ÉËÙ¶È -> 10% È¨ÖØĞ£Õı±àÂëÆ÷ËÙ¶È */
 #define NAV_ACC_FUSE   1
 static float s_acc_lp[2] = {0.0f, 0.0f};
 static float s_va[2]     = {0.0f, 0.0f};
-/* åˆ°ç‚¹å‰å‡é€Ÿåº¦ (T å½¢æ›²çº¿çš„ä¸‹é™æ®µ): v_allow = sqrt(2*a*d)
-   åŸæ¥æ˜¯å†™æ­»çš„ 1.6f = 2*0.8, ç°æ”¹æˆå˜é‡, ç”¨ <<D a>> ç°åœºæ‰«å‚ */
-float   g_nav_a_dec = 1.00f;   /* ä¸ g_ch_acc_v å¯¹ç§°, æ‰æ˜¯çœŸæ­£çš„ T å½¢æ¢¯å½¢ */
+/* µ½µãÇ°¼õËÙ¶È (T ĞÎÇúÏßµÄÏÂ½µ¶Î): v_allow = sqrt(2*a*d)
+   Ô­À´ÊÇĞ´ËÀµÄ 1.6f = 2*0.8, ÏÖ¸Ä³É±äÁ¿, ÓÃ <<D a>> ÏÖ³¡É¨²Î */
+float   g_nav_a_dec = 1.00f;   /* Óë g_ch_acc_v ¶Ô³Æ, ²ÅÊÇÕæÕıµÄ T ĞÎÌİĞÎ */
 uint8_t g_nav_state      = NAV_IDLE;
 uint8_t g_nav_wp_total   = 0;
 uint8_t g_nav_wp_index   = 0;
 
-/* æ­£åœ¨è·Ÿéšçš„èˆªç‚¹ (ä¸­æ–­é‡Œåªè¯») */
+/* ÕıÔÚ¸úËæµÄº½µã (ÖĞ¶ÏÀïÖ»¶Á) */
 static float   s_wpx[NAV_WP_MAX];
 static float   s_wpy[NAV_WP_MAX];
 static uint8_t s_wpn = 0;
 static uint8_t s_wpi = 0;
-static float   s_yaw_t = 0.0f;          /* å½“å‰æ®µç›®æ ‡èˆªå‘ */
-static float   s_yaw_off = NAV_YAW_INIT; /* IMU yaw -> åœ°å›¾ yaw åç½® */
-static float   s_seg_x0 = 0.0f;         /* å½“å‰æ®µèµ·ç‚¹ */
+static float   s_yaw_t = 0.0f;          /* µ±Ç°¶ÎÄ¿±êº½Ïò */
+static float   s_yaw_off = NAV_YAW_INIT; /* IMU yaw -> µØÍ¼ yaw Æ«ÖÃ */
+static float   s_seg_x0 = 0.0f;         /* µ±Ç°¶ÎÆğµã */
 static float   s_seg_y0 = 0.0f;
-static float   s_dock_yaw = 0.0f;       /* åˆ°ç‚¹åå¯¹å‡†çš„æœå‘ (rad) */
+static float   s_dock_yaw = 0.0f;       /* µ½µãºó¶Ô×¼µÄ³¯Ïò (rad) */
 static uint8_t s_dock_on  = 0;
 
-/* å¼ºåˆ¶æ¨ªç§»: 1 = æœ¬æ®µé”å®šè½¦å¤´, åªå¹³ç§»ä¸è½¬å‘ */
+/* Ç¿ÖÆºáÒÆ: 1 = ±¾¶ÎËø¶¨³µÍ·, Ö»Æ½ÒÆ²»×ªÏò */
 uint8_t g_force_strafe = 0;
-uint8_t g_yaw_mode = 2;             /* 0=é”è½¦å¤´ 1=åªå¤§è§’åº¦è½¬ 2=è·Ÿéšæ®µæ–¹å‘ */
-static float s_yaw_lock = 0.0f;     /* è¿›å…¥æœ¬è®¡åˆ’æ—¶é”å®šçš„è½¦å¤´ */
-static float   s_goal_x = 0.0f, s_goal_y = 0.0f;   /* <<p>> çš„ç²¾ç¡®ç»ˆç‚¹ */
+uint8_t g_yaw_mode = 2;             /* 0=Ëø³µÍ· 1=Ö»´ó½Ç¶È×ª 2=¸úËæ¶Î·½Ïò */
+static float s_yaw_lock = 0.0f;     /* ½øÈë±¾¼Æ»®Ê±Ëø¶¨µÄ³µÍ· */
+static float   s_goal_x = 0.0f, s_goal_y = 0.0f;   /* <<p>> µÄ¾«È·ÖÕµã */
 static uint8_t s_goal_exact = 0;
 volatile uint8_t g_nav_fail_why = 0;   /* 1=IMU dead 2=turn timeout 3=plan fail 4=bad start/goal 5=yaw feedback frozen 6=stuck at segment tail */
 volatile float   g_nav_dbg_cross = 0.0f;  /* G4b: mode-3 cross-track at last tick (diag) */
 volatile float   g_nav_dbg_fd    = 0.0f;  /* G4b: distance to current waypoint (diag) */
 volatile float   g_nav_dbg_t     = 0.0f;  /* G4b: projection along current leg (diag) */
-/* å†…ç½®è·¯çº¿çŠ¶æ€ */
+/* ÄÚÖÃÂ·Ïß×´Ì¬ */
 static uint8_t s_route_on = 0;
 static uint8_t s_route_i  = 0;
 /* R1 (strict-ortho line mode) forces yaw_mode=3 for arc corners;
@@ -64,39 +64,39 @@ static void s_route_mode_restore(void)
         s_route_mode_forced = 0;
     }
 }
-/* åœç¨³å†èµ°: åˆ°ç‚¹åéœ€é€Ÿåº¦å½’é›¶å¹¶ä¿æŒ NAV_ROUTE_SETTLE_MS æ‰è§„åˆ’ä¸‹ä¸€ç‚¹ */
+/* Í£ÎÈÔÙ×ß: µ½µãºóĞèËÙ¶È¹éÁã²¢±£³Ö NAV_ROUTE_SETTLE_MS ²Å¹æ»®ÏÂÒ»µã */
 static uint32_t s_route_settle_ms = 0;
 #define NAV_ROUTE_SETTLE_MS   300u
 #define NAV_ROUTE_SETTLE_V    0.02f   /* m/s */
 #define NAV_ROUTE_SETTLE_W    0.05f   /* rad/s */
 
-/* è§„åˆ’ä¸´æ—¶åŒº (ä¸»å¾ªç¯ç”¨) */
+/* ¹æ»®ÁÙÊ±Çø (Ö÷Ñ­»·ÓÃ) */
 static uint8_t s_cells[MAP_CELLS * 2];
 static int16_t s_px[MAP_CELLS];
 static int16_t s_py[MAP_CELLS];
 static float   s_tx[NAV_WP_MAX];
 static float   s_ty[NAV_WP_MAX];
 static uint8_t s_tn = 0;
-static uint8_t s_task_valid = 0;      /* 1 = s_ttask ç”±èˆªçº¿è£…è½½ç”Ÿæˆ, å¯ä¿¡ */
-static uint8_t s_ttask[NAV_WP_MAX];   /* ä¸ s_tx/s_ty å¹³è¡Œ: 1 = ä»»åŠ¡ç‚¹(åˆ°ç‚¹åœè½¦) */
-static uint8_t s_wtask[NAV_WP_MAX];   /* è¿è¡Œæ—¶çš„ä»»åŠ¡æ ‡è®°(ä¸­æ–­åªè¯») */
+static uint8_t s_task_valid = 0;      /* 1 = s_ttask ÓÉº½Ïß×°ÔØÉú³É, ¿ÉĞÅ */
+static uint8_t s_ttask[NAV_WP_MAX];   /* Óë s_tx/s_ty Æ½ĞĞ: 1 = ÈÎÎñµã(µ½µãÍ£³µ) */
+static uint8_t s_wtask[NAV_WP_MAX];   /* ÔËĞĞÊ±µÄÈÎÎñ±ê¼Ç(ÖĞ¶ÏÖ»¶Á) */
 #define NAV_GUIDE_MAX  40
-static float   s_gx[NAV_GUIDE_MAX];   /* å‚è€ƒè·¯å¾„(ä¸–ç•Œ mm), åªç»™ A* åšå¼•å¯¼ */
+static float   s_gx[NAV_GUIDE_MAX];   /* ²Î¿¼Â·¾¶(ÊÀ½ç mm), Ö»¸ø A* ×öÒıµ¼ */
 static float   s_gy[NAV_GUIDE_MAX];
 
-/* æ­£äº¤åŒ–ä¸´æ—¶ç¼“å†² */
+/* Õı½»»¯ÁÙÊ±»º³å */
 #define NAV_WP_BUF   (NAV_WP_MAX * 2)
 static float   s_ox[NAV_WP_BUF];
 static float   s_oy[NAV_WP_BUF];
-static uint8_t s_otask[NAV_WP_BUF];   /* ä¸ s_ox/s_oy å¹³è¡Œ */
+static uint8_t s_otask[NAV_WP_BUF];   /* Óë s_ox/s_oy Æ½ĞĞ */
 
-/* ---- 2026-11-30: æ¯æ®µ"èµ°ç›´äº†æ²¡æœ‰"çš„ç»Ÿè®¡ ----
-   è·‘æ­ªåªæœ‰ä¸¤ç§åŸå› , è¿™ä¸¤ä¸ªæ•°èƒ½æŠŠå®ƒä»¬åˆ†å¼€:
-     yaw_dev å¤§            -> è½¦å¤´çœŸçš„æ­ªäº†, æ˜¯ yaw æ¼‚(6 è½´ IMU æ²¡æœ‰ç»å¯¹å‚è€ƒ,
-                              æ¼‚ç§»æŒ‰ã€æ—¶é—´ã€‘ç´¯ç§¯, å’Œè½¬äº†å‡ åœˆæ— å…³)
-     cross_dev å¤§ yaw_dev å° -> è½¦å¤´æ­£ä½†æ¨ªå‘æ»‘äº†, æ˜¯æ‰“æ»‘/é‡Œç¨‹è®¡çœ‹ä¸è§çš„ä¾§æ»‘,
-                              è½¯ä»¶æ”¹ä¸äº†, åªèƒ½é™é€Ÿã€æ¸…èƒ¶è¾Šã€åŠ é…é‡
-   åªåœ¨ç›´æ®µçš„æœ‰æ•ˆåŒºé—´é‡‡æ ·(æ®µé¦–/æ®µå°¾å„ç•™ 150mm), é¿å¼€è½¬å‘è¿‡æ¸¡ã€‚ */
+/* ---- 2026-11-30: Ã¿¶Î"×ßÖ±ÁËÃ»ÓĞ"µÄÍ³¼Æ ----
+   ÅÜÍáÖ»ÓĞÁ½ÖÖÔ­Òò, ÕâÁ½¸öÊıÄÜ°ÑËüÃÇ·Ö¿ª:
+     yaw_dev ´ó            -> ³µÍ·ÕæµÄÍáÁË, ÊÇ yaw Æ¯(6 Öá IMU Ã»ÓĞ¾ø¶Ô²Î¿¼,
+                              Æ¯ÒÆ°´¡¾Ê±¼ä¡¿ÀÛ»ı, ºÍ×ªÁË¼¸È¦ÎŞ¹Ø)
+     cross_dev ´ó yaw_dev Ğ¡ -> ³µÍ·Õıµ«ºáÏò»¬ÁË, ÊÇ´ò»¬/Àï³Ì¼Æ¿´²»¼ûµÄ²à»¬,
+                              Èí¼ş¸Ä²»ÁË, Ö»ÄÜ½µËÙ¡¢Çå½º¹õ¡¢¼ÓÅäÖØ
+   Ö»ÔÚÖ±¶ÎµÄÓĞĞ§Çø¼ä²ÉÑù(¶ÎÊ×/¶ÎÎ²¸÷Áô 150mm), ±Ü¿ª×ªÏò¹ı¶É¡£ */
 static float s_leg_cross_max = 0.0f;
 static float s_leg_yaw_max   = 0.0f;
 static float s_leg_len       = 0.0f;
@@ -121,7 +121,7 @@ static void s_leg_begin(void)
                       (s_leg_ty - s_leg_fy) * (s_leg_ty - s_leg_fy));
 }
 
-/* ä¸­æ–­é‡Œè°ƒç”¨: æŠŠåˆšè·‘å®Œçš„ä¸€æ®µæ‰“åŒ…ç»™ä¸»å¾ªç¯(ä¸­æ–­é‡Œä¸èƒ½ printf) */
+/* ÖĞ¶ÏÀïµ÷ÓÃ: °Ñ¸ÕÅÜÍêµÄÒ»¶Î´ò°ü¸øÖ÷Ñ­»·(ÖĞ¶ÏÀï²»ÄÜ printf) */
 static void s_leg_close(void)
 {
     s_done_cross = s_leg_cross_max;
@@ -134,7 +134,7 @@ static void s_leg_close(void)
     s_done_pending = 1;
 }
 
-/* ä¸»å¾ªç¯è°ƒç”¨: ä¸€æ®µè·‘å®Œæ‰“ä¸€è¡Œ */
+/* Ö÷Ñ­»·µ÷ÓÃ: Ò»¶ÎÅÜÍê´òÒ»ĞĞ */
 static void s_leg_report(void)
 {
     if (!s_done_pending) return;
@@ -144,17 +144,17 @@ static void s_leg_report(void)
            s_done_len, (unsigned long)s_done_ms, s_done_yaw, s_done_cross);
 }
 
-/* æ‰‹åŠ¨æ¨¡å¼çœ‹é—¨ç‹—: v å‘½ä»¤æ— åˆ·æ–°è¶…è¿‡è¯¥æ—¶é•¿è‡ªåŠ¨åœ */
+/* ÊÖ¶¯Ä£Ê½¿´ÃÅ¹·: v ÃüÁîÎŞË¢ĞÂ³¬¹ı¸ÃÊ±³¤×Ô¶¯Í£ */
 uint8_t  g_nav_manual_wd = 1;
 static uint32_t s_manual_tick = 0;
 #define NAV_MANUAL_TIMEOUT_MS   800u
 
-/* åŸåœ°è½¬å‘ä¿æŠ¤: é™é€Ÿ(é™ç”µæµå³°å€¼/é˜²æ‰“æ»‘) + è¶…æ—¶(é˜²æ— é™è½¬) */
-#define NAV_SHORT_MM            60.0f /* æœ«æ®µ <=60mm æ‰é”è½¦å¤´æ¨ªç§»(åªä¸ºæ‰«ç é‚£ç§å‡ åæ¯«ç±³çš„å¾®è°ƒ); 130~200mm çš„æ®µå¿…é¡»æ­£å¸¸è½¬å‘ */
-/* è½¬å‘ã€ŒçœŸæ­£å®Œæˆã€çš„è§’é€Ÿåº¦é˜ˆå€¼: åªçœ‹è§’åº¦ä¼šåœ¨è¿˜è½¬ç€çš„æ—¶å€™å°±æ”¾è¡Œ,
-   è¡¨ç°ä¸ºã€Œæ²¡è½¬åˆ°ä½å°±å¼€å§‹ç›´èµ°ã€, ä¸”è¾¹èµ°è¾¹æ‹§çš„éº¦è½®æ‰“æ»‘æœ€å¤§. */
-#define NAV_TURN_SETTLE_RATE   0.08f   /* rad/s, çº¦ 6.9 åº¦/ç§’ (0.2->0.12: èµ·æ­¥å‰çœŸæ­£åœç¨³) */
-/* æ¨¡å¼3 çº¯è¿½è¸ª: å‰ç»è·ç¦»(mm). è¶Šå¤§è¶Šå¹³æ»‘, ä½†æ‹è§’ä¼šåˆ‡å¾—æ›´é å†… */
+/* Ô­µØ×ªÏò±£»¤: ÏŞËÙ(½µµçÁ÷·åÖµ/·À´ò»¬) + ³¬Ê±(·ÀÎŞÏŞ×ª) */
+#define NAV_SHORT_MM            60.0f /* Ä©¶Î <=60mm ²ÅËø³µÍ·ºáÒÆ(Ö»ÎªÉ¨ÂëÄÇÖÖ¼¸Ê®ºÁÃ×µÄÎ¢µ÷); 130~200mm µÄ¶Î±ØĞëÕı³£×ªÏò */
+/* ×ªÏò¡¸ÕæÕıÍê³É¡¹µÄ½ÇËÙ¶ÈãĞÖµ: Ö»¿´½Ç¶È»áÔÚ»¹×ª×ÅµÄÊ±ºò¾Í·ÅĞĞ,
+   ±íÏÖÎª¡¸Ã»×ªµ½Î»¾Í¿ªÊ¼Ö±×ß¡¹, ÇÒ±ß×ß±ßÅ¡µÄÂóÂÖ´ò»¬×î´ó. */
+#define NAV_TURN_SETTLE_RATE   0.08f   /* rad/s, Ô¼ 6.9 ¶È/Ãë (0.2->0.12: Æğ²½Ç°ÕæÕıÍ£ÎÈ) */
+/* Ä£Ê½3 ´¿×·×Ù: Ç°Õ°¾àÀë(mm). Ô½´óÔ½Æ½»¬, µ«¹Õ½Ç»áÇĞµÃ¸ü¿¿ÄÚ */
 /* pure-pursuit lookahead (mm). 2026-11-29: default 100mm (was 150)
    to reduce 90 deg corner cutting; channel centre margin is 62.5mm.
    Tune with the 4th arg of <<X gate k warn carrot>>. */
@@ -168,7 +168,7 @@ static uint32_t s_manual_tick = 0;
                                           spin sometimes; 140 keeps every 90 deg
                                           corner an arc and only 180 reversals spin */
 static float s_carrot_mm = NAV_CARROT_DEF_MM;
-/* G9 P2: task leg speed cap (provincial firmware runs 20cm/s: "è½¦é‡ï¼Œå¿«äº†å°±æ‰“æ»‘") */
+/* G9 P2: task leg speed cap (provincial firmware runs 20cm/s: "³µÖØ£¬¿ìÁË¾Í´ò»¬") */
 static float s_nav_vmax = 0.30f;
 /* G19: S-curve. NAV_JERK limits how fast the speed command may change
    (m/s^3). 4.0 => acceleration ramps 0..1.0 m/s^2 in 0.25s. */
@@ -177,17 +177,17 @@ static float s_v_cmd = 0.0f;      /* last commanded speed magnitude (m/s) */
 /* G9 P1: split-turn state (from Go.c go_split_start) */
 static float   s_lock_yaw  = 0.0f;
 static uint8_t s_split_wpi = 0xFF;
-/* ---- çº¯è¿½è¸ªæ¨ªå‘é—­ç¯ (2026-11-29) ----
-   ç¦»çº¿ä»¿çœŸå®æµ‹: æœ¬å›¾é€šé“æœ€è–„ä½™é‡ä»… 62.5mm (4æ ¼è†¨èƒ€200mm - è½¦åŠå®½137.5mm),
-   è€Œçº¯è¿½è¸ªã€Œè¶Šè¿‡å³æ¨è¿›ã€ç†æƒ³æ— è¯¯å·®å°±æœ‰ ~78mm ç»ˆç‚¹åå·®, ä¼šæŠŠè½¦å¸¦è¿›ç¦åŒºã€‚
-   åŠ  cross-track å›æ­£ + è¶Šè¿‡é—¨é™, æŠŠæ¨ªå‘è¯¯å·®å‹åœ¨ä½™é‡å†…ã€‚ */
-#define NAV_CROSS_K        0.60f   /* å‰ç»ç‚¹æ¨ªå‘å›æ‹‰ç³»æ•° */
-#define NAV_CROSS_GATE_MM  45.0f   /* è¶Šè¿‡èˆªç‚¹å‰å…è®¸çš„æœ€å¤§æ¨ªå‘åå·® */
-#define NAV_CROSS_WARN_MM 100.0f   /* åèˆªå‘Šè­¦ + å¼ºåˆ¶é™é€Ÿé—¨é™ */
-#define NAV_LOS_CLEAR       4      /* LOS æ˜¾å¼è¦æ±‚ dist>=4æ ¼(200mm) */
+/* ---- ´¿×·×ÙºáÏò±Õ»· (2026-11-29) ----
+   ÀëÏß·ÂÕæÊµ²â: ±¾Í¼Í¨µÀ×î±¡ÓàÁ¿½ö 62.5mm (4¸ñÅòÕÍ200mm - ³µ°ë¿í137.5mm),
+   ¶ø´¿×·×Ù¡¸Ô½¹ı¼´ÍÆ½ø¡¹ÀíÏëÎŞÎó²î¾ÍÓĞ ~78mm ÖÕµãÆ«²î, »á°Ñ³µ´ø½ø½ûÇø¡£
+   ¼Ó cross-track »ØÕı + Ô½¹ıÃÅÏŞ, °ÑºáÏòÎó²îÑ¹ÔÚÓàÁ¿ÄÚ¡£ */
+#define NAV_CROSS_K        0.60f   /* Ç°Õ°µãºáÏò»ØÀ­ÏµÊı */
+#define NAV_CROSS_GATE_MM  45.0f   /* Ô½¹ıº½µãÇ°ÔÊĞíµÄ×î´óºáÏòÆ«²î */
+#define NAV_CROSS_WARN_MM 100.0f   /* Æ«º½¸æ¾¯ + Ç¿ÖÆ½µËÙÃÅÏŞ */
+#define NAV_LOS_CLEAR       4      /* LOS ÏÔÊ½ÒªÇó dist>=4¸ñ(200mm) */
 uint8_t g_nav_cross_warn = 0;
-/* ä¸‰ä¸ªå‚æ•°æ”¹æˆå¯å†™å˜é‡, å¯ç”¨ <<X gate k warn>> ç°åœºæ‰«å‚;
-   <<X 0>> æŠŠ gate è®¾æˆæå¤§ã€k è®¾ 0, ç­‰ä»·äºå…³é—­æ¨ªå‘é—­ç¯ã€‚ */
+/* Èı¸ö²ÎÊı¸Ä³É¿ÉĞ´±äÁ¿, ¿ÉÓÃ <<X gate k warn>> ÏÖ³¡É¨²Î;
+   <<X 0>> °Ñ gate Éè³É¼«´ó¡¢k Éè 0, µÈ¼ÛÓÚ¹Ø±ÕºáÏò±Õ»·¡£ */
 static float s_cross_k    = NAV_CROSS_K;
 static float s_cross_gate = NAV_CROSS_GATE_MM;
 static float s_cross_warn = NAV_CROSS_WARN_MM;
@@ -204,7 +204,7 @@ void Nav_GetCross(float *gate_mm, float *k, float *warn_mm)
     if (k)       *k       = s_cross_k;
     if (warn_mm) *warn_mm = s_cross_warn;
 }
-/* åŸåœ°è½¬å‘é™é€Ÿ(rad/s): å®æ”¹æˆå˜é‡, å¯ç”¨ <<T wz>> ç°åœºè°ƒ */
+/* Ô­µØ×ªÏòÏŞËÙ(rad/s): ºê¸Ä³É±äÁ¿, ¿ÉÓÃ <<T wz>> ÏÖ³¡µ÷ */
 /* pure-pursuit lookahead tuning: 4th arg of <<X gate k warn carrot>> */
 void Nav_SetCarrot(float mm)
 {
@@ -216,8 +216,8 @@ void Nav_SetCarrot(float mm)
 float Nav_GetCarrot(void) { return s_carrot_mm; }
 
 static float s_turn_wz_max = 1.20f;
-/* æœ€å°è½¬å‘è§’é€Ÿåº¦: éº¦è½®åŸåœ°è½¬çš„é™æ‘©æ“¦å¾ˆå¤§, è¯¯å·®å°çš„æ—¶å€™çº¯ P è¾“å‡ºåªæœ‰ 0.1 rad/s,
-   è½¦æ ¹æœ¬è½¬ä¸åŠ¨ -> å¡åœ¨å·® 1~2 åº¦å¤„ç›´åˆ°è¶…æ—¶. åŠ ä¸ªä¸‹é™æŠŠå®ƒæ¨è¿‡å». */
+/* ×îĞ¡×ªÏò½ÇËÙ¶È: ÂóÂÖÔ­µØ×ªµÄ¾²Ä¦²ÁºÜ´ó, Îó²îĞ¡µÄÊ±ºò´¿ P Êä³öÖ»ÓĞ 0.1 rad/s,
+   ³µ¸ù±¾×ª²»¶¯ -> ¿¨ÔÚ²î 1~2 ¶È´¦Ö±µ½³¬Ê±. ¼Ó¸öÏÂÏŞ°ÑËüÍÆ¹ıÈ¥. */
 #define NAV_TURN_MIN_WZ   0.18f   /* G18: 0.25 overshot at the gate */
 /* ---- F1/F2 control-loop stabilisation (2026-11-29) ----
    R1 ran fine once but drifted off-axis / circled at wp=8 on other runs.
@@ -251,34 +251,34 @@ static float s_turn_wz_max = 1.20f;
 static float    s_line_final_yaw = 999.0f;  /* G4: line route final dock deg, 999 = none */
 static volatile float s_yaw_dbg = 0.0f;     /* G4: real heading target for telemetry */
 
-/* ---- H3 2026-11-30: èˆªå‘åé¦ˆå†»ç»“ä¿æŠ¤ ----
-   fb_wz æ˜¯å››è½®ç¼–ç å™¨å®æµ‹(Chassis.c), yaw_rate æ˜¯ IMU é™€èºã€‚è½¦çœŸåœ¨è‡ªè½¬
-   ä½† IMU è¯´æ²¡è½¬ => g_pose.yaw å†»ç»“ => èˆªå‘ç¯æ°¸ä¸æ”¶æ•› + é‡Œç¨‹è®¡ç”¨å›ºå®š 90 åº¦
-   ç§¯åˆ†å‡ºå‡è½¨è¿¹(å®è½¦ä¹±è·‘)ã€‚æŒç»­ NAV_YAWFZ_MS å°±ç«‹åˆ»åœè½¦æŠ¥ FAILã€‚ */
-#define NAV_YAWFZ_WZ_MIN    0.15f  /* G18: catch slow frozen-IMU spin */  /* ç¼–ç å™¨å®æµ‹è‡ªè½¬é—¨é™ rad/s */
-#define NAV_YAWFZ_RATE_MAX  0.02f  /* IMU è§’é€Ÿåº¦ã€Œå‡ ä¹ä¸ºé›¶ã€é—¨é™ rad/s */
-#define NAV_YAWFZ_MS        300u   /* è¿ç»­æ»¡è¶³å¤šä¹…åˆ¤å†»ç»“ (Tick å•ä½ 1ms) */
-static uint32_t s_yawfz_t0 = 0;    /* å†»ç»“è®¡æ—¶èµ·ç‚¹ */
-#define NAV_TURN_TIMEOUT_MS    3500u   /* 7s è½¬ä¸åˆ°ä½å°±åˆ¤å¤±è´¥ (åŸæ¥ 4s: è½¬å‘é™åˆ° 0.9 å 180 åº¦è¦ 4.1s, å¿…ç„¶è¯¯åˆ¤) */
+/* ---- H3 2026-11-30: º½Ïò·´À¡¶³½á±£»¤ ----
+   fb_wz ÊÇËÄÂÖ±àÂëÆ÷Êµ²â(Chassis.c), yaw_rate ÊÇ IMU ÍÓÂİ¡£³µÕæÔÚ×Ô×ª
+   µ« IMU ËµÃ»×ª => g_pose.yaw ¶³½á => º½Ïò»·ÓÀ²»ÊÕÁ² + Àï³Ì¼ÆÓÃ¹Ì¶¨ 90 ¶È
+   »ı·Ö³ö¼Ù¹ì¼£(Êµ³µÂÒÅÜ)¡£³ÖĞø NAV_YAWFZ_MS ¾ÍÁ¢¿ÌÍ£³µ±¨ FAIL¡£ */
+#define NAV_YAWFZ_WZ_MIN    0.15f  /* G18: catch slow frozen-IMU spin */  /* ±àÂëÆ÷Êµ²â×Ô×ªÃÅÏŞ rad/s */
+#define NAV_YAWFZ_RATE_MAX  0.02f  /* IMU ½ÇËÙ¶È¡¸¼¸ºõÎªÁã¡¹ÃÅÏŞ rad/s */
+#define NAV_YAWFZ_MS        300u   /* Á¬ĞøÂú×ã¶à¾ÃÅĞ¶³½á (Tick µ¥Î» 1ms) */
+static uint32_t s_yawfz_t0 = 0;    /* ¶³½á¼ÆÊ±Æğµã */
+#define NAV_TURN_TIMEOUT_MS    3500u   /* 7s ×ª²»µ½Î»¾ÍÅĞÊ§°Ü (Ô­À´ 4s: ×ªÏò½µµ½ 0.9 ºó 180 ¶ÈÒª 4.1s, ±ØÈ»ÎóÅĞ) */
 static uint32_t s_turn_ms = 0;
 
-/* è½¬åˆ°ä½åçš„ã€Œåœç¨³é©»ç•™ã€: å‘½ä»¤é›¶é€Ÿåº¦, ç­‰å®é™…åé¦ˆé€Ÿåº¦çœŸçš„å½’é›¶å¹¶ä¿æŒä¸€å°æ®µæ—¶é—´,
-   æ‰å…è®¸å¼€å§‹å¹³ç§»ã€‚
-   é¿å…ã€Œè¿˜åœ¨è½¬å°±èµ·æ­¥ã€: è½¬å‘æ®‹ä½™ + å¹³ç§»å åŠ æ—¶, éº¦è½®ä¾§å‘åˆ®åœ°, è€Œè¿™æ®µæ»‘ç§»åœ¨
-   é‡Œç¨‹è®¡é‡Œå®Œå…¨çœ‹ä¸è§ (fb_vx/fb_vy åªåæ˜ è½®å­è½¬é€Ÿ, ä¸åæ˜ è½¦ä½“ä¾§æ»‘)ã€‚
-   2026-11-21 å®æµ‹: å•è…¿ç›´çº¿è¯¯å·® 0mm, ç»„åˆæ•´åœˆç‰©ç†åå·® 115mm, æ€€ç–‘ç‚¹å³æ­¤è¿‡æ¸¡ã€‚ */
+/* ×ªµ½Î»ºóµÄ¡¸Í£ÎÈ×¤Áô¡¹: ÃüÁîÁãËÙ¶È, µÈÊµ¼Ê·´À¡ËÙ¶ÈÕæµÄ¹éÁã²¢±£³ÖÒ»Ğ¡¶ÎÊ±¼ä,
+   ²ÅÔÊĞí¿ªÊ¼Æ½ÒÆ¡£
+   ±ÜÃâ¡¸»¹ÔÚ×ª¾ÍÆğ²½¡¹: ×ªÏò²ĞÓà + Æ½ÒÆµş¼ÓÊ±, ÂóÂÖ²àÏò¹ÎµØ, ¶øÕâ¶Î»¬ÒÆÔÚ
+   Àï³Ì¼ÆÀïÍêÈ«¿´²»¼û (fb_vx/fb_vy Ö»·´Ó³ÂÖ×Ó×ªËÙ, ²»·´Ó³³µÌå²à»¬)¡£
+   2026-11-21 Êµ²â: µ¥ÍÈÖ±ÏßÎó²î 0mm, ×éºÏÕûÈ¦ÎïÀíÆ«²î 115mm, »³ÒÉµã¼´´Ë¹ı¶É¡£ */
 #define NAV_SETTLE_WAIT_MS   200u    /* G11: 300->100, shorter dwell per waypoint */
-#define NAV_SETTLE_MAX_EXTRA 600u    /* æœ€é•¿å†ç­‰å¤šä¹…(å¡ä½ä¹Ÿä¸æ— é™ç­‰) */
-#define NAV_SETTLE_V       0.003f  /* m/s,   å¹³ç§»é€Ÿåº¦å½’é›¶é˜ˆå€¼ */
-#define NAV_SETTLE_WZ        0.03f   /* rad/s, è§’é€Ÿåº¦å½’é›¶é˜ˆå€¼ */
+#define NAV_SETTLE_MAX_EXTRA 600u    /* ×î³¤ÔÙµÈ¶à¾Ã(¿¨×¡Ò²²»ÎŞÏŞµÈ) */
+#define NAV_SETTLE_V       0.003f  /* m/s,   Æ½ÒÆËÙ¶È¹éÁããĞÖµ */
+#define NAV_SETTLE_WZ        0.03f   /* rad/s, ½ÇËÙ¶È¹éÁããĞÖµ */
 uint16_t g_nav_settle_ms = NAV_SETTLE_WAIT_MS;
-static uint8_t  s_turn_phase   = 0;  /* 0=éœ€è¦å¯¹å‡†  1=åœç¨³é©»ç•™ä¸­  2=å·²æ”¾è¡Œå¯å¹³ç§» */
+static uint8_t  s_turn_phase   = 0;  /* 0=ĞèÒª¶Ô×¼  1=Í£ÎÈ×¤ÁôÖĞ  2=ÒÑ·ÅĞĞ¿ÉÆ½ÒÆ */
 #define NAV_R1_N   17
-static uint8_t rt_line = 0;                    /* G66: R1 ç›´çº¿æ¨¡å¼æ ‡è®° */
-static uint8_t s_is_task_now = 1;              /* G66: å½“å‰èˆªç‚¹æ˜¯å¦ä»»åŠ¡ç‚¹ */
-static const uint8_t s_r1_task[NAV_R1_N];      /* G66: R1 ä»»åŠ¡ç‚¹æ ‡è®°ï¼ˆå®šä¹‰åœ¨æ–‡ä»¶åéƒ¨ï¼‰ */
-static uint32_t s_settle_ms    = 0;  /* æœ€è¿‘ä¸€æ¬¡æ£€æµ‹åˆ°é™æ­¢çš„æ—¶åˆ» */
-static uint32_t s_settle_t0    = 0;  /* è¿›å…¥åœç¨³é©»ç•™çš„æ—¶åˆ» */
+static uint8_t rt_line = 0;                    /* G66: R1 Ö±ÏßÄ£Ê½±ê¼Ç */
+static uint8_t s_is_task_now = 1;              /* G66: µ±Ç°º½µãÊÇ·ñÈÎÎñµã */
+static const uint8_t s_r1_task[NAV_R1_N];      /* G66: R1 ÈÎÎñµã±ê¼Ç£¨¶¨ÒåÔÚÎÄ¼şºó²¿£© */
+static uint32_t s_settle_ms    = 0;  /* ×î½üÒ»´Î¼ì²âµ½¾²Ö¹µÄÊ±¿Ì */
+static uint32_t s_settle_t0    = 0;  /* ½øÈëÍ£ÎÈ×¤ÁôµÄÊ±¿Ì */
 
 void Nav_ManualKick(void) { s_manual_tick = Tick; }
 
@@ -303,7 +303,7 @@ void Nav_ManualOverride(void)
 }
 void Nav_SetManualWd(uint8_t on) { g_nav_manual_wd = on ? 1 : 0; }
 
-/* å¢ç›Š */
+/* ÔöÒæ */
 static float s_kp_pos = 6.00f;
 static float s_kd_pos = 0.00f;
 static float s_kp_yaw = 4.00f;
@@ -325,7 +325,7 @@ static void s_xy_to_cell(float x, float y, int *r, int *c)
     *r = rr;  *c = cc;
 }
 
-/* ä» (r,c) å¾€å¤–æ‰¾æœ€è¿‘çš„å¯è¡Œæ ¼ */
+/* ´Ó (r,c) ÍùÍâÕÒ×î½üµÄ¿ÉĞĞ¸ñ */
 static uint8_t s_find_free(int *r, int *c)
 {
     int rad, dr, dc;
@@ -347,7 +347,7 @@ static uint8_t s_find_free(int *r, int *c)
     return 0;
 }
 
-/* ä¸¤ç‚¹ä¹‹é—´èƒ½å¦ç›´çº¿é€šè¿‡ (æŒ‰ 0.25 æ ¼æ­¥é•¿é‡‡æ ·) */
+/* Á½µãÖ®¼äÄÜ·ñÖ±ÏßÍ¨¹ı (°´ 0.25 ¸ñ²½³¤²ÉÑù) */
 static uint8_t s_los(float x0, float y0, float x1, float y1)
 {
     float dx = x1 - x0, dy = y1 - y0;
@@ -359,8 +359,8 @@ static uint8_t s_los(float x0, float y0, float x1, float y1)
         float t = (float)i / (float)n;
         s_xy_to_cell(x0 + dx * t, y0 + dy * t, &r, &c);
         if (!Map_Free(r, c)) return 0;
-        /* footprint-aware: ä¸ä¾èµ– Map_Free å†…éƒ¨å®ç°, æ˜¾å¼è¦æ±‚ä¸­å¿ƒçº¿
-           åˆ°æœ€è¿‘ä¸å¯èµ°æ ¼ >= 4 æ ¼(200mm) > è½¦åŠå®½ 137.5mm */
+        /* footprint-aware: ²»ÒÀÀµ Map_Free ÄÚ²¿ÊµÏÖ, ÏÔÊ½ÒªÇóÖĞĞÄÏß
+           µ½×î½ü²»¿É×ß¸ñ >= 4 ¸ñ(200mm) > ³µ°ë¿í 137.5mm */
         if (Map_Dist(r, c) < NAV_LOS_CLEAR) return 0;
     }
     return 1;
@@ -382,11 +382,11 @@ void Nav_Init(void)
     int r, c;
     Map_Init();
 
-    /* é»˜è®¤è½¦æ”¾åœ¨ä¸‹æ–¹å¯åœåŒºå†…ä¾§ (row44, col44) = (2225,175).
-       åŸæ¥ç”¨ (45,45)=(2275,125), è½¦ä½“ 275mm ä¼šå‹å‡ºåœºåœ°è¾¹ç•Œ 12.5mm. */
+    /* Ä¬ÈÏ³µ·ÅÔÚÏÂ·½ÆôÍ£ÇøÄÚ²à (row44, col44) = (2225,175).
+       Ô­À´ÓÃ (45,45)=(2275,125), ³µÌå 275mm »áÑ¹³ö³¡µØ±ß½ç 12.5mm. */
     r = 44;  c = 44;
     s_cell_to_xy(r, c, &g_pose.x, &g_pose.y);
-    g_pose.yaw = NAV_YAW_INIT;          /* åˆå§‹è½¦å¤´æœåœ°å›¾ä¸Šæ–¹(+y) */
+    g_pose.yaw = NAV_YAW_INIT;          /* ³õÊ¼³µÍ·³¯µØÍ¼ÉÏ·½(+y) */
     s_yaw_off  = NAV_YAW_INIT;
     s_yaw_t    = NAV_YAW_INIT;
     g_nav_state = NAV_IDLE;
@@ -396,20 +396,20 @@ void Nav_Init(void)
 void Nav_ResetPose(uint8_t row, uint8_t col)
 {
     s_cell_to_xy(row, col, &g_pose.x, &g_pose.y);
-    Attitude_ZeroYaw();                 /* æ‘†è½¦æ—¶è½¦å¤´é¡»æœåœ°å›¾ä¸Šæ–¹ */
+    Attitude_ZeroYaw();                 /* °Ú³µÊ±³µÍ·Ğë³¯µØÍ¼ÉÏ·½ */
     s_yaw_off  = NAV_YAW_INIT;
     g_pose.yaw = NAV_YAW_INIT;
     s_yaw_t    = NAV_YAW_INIT;
     __disable_irq();
     g_nav_state = NAV_IDLE;
     s_wpn = 0;  s_wpi = 0;
-    s_route_on = 0;  g_force_strafe = 0;   /* é‡ç½®ä½å§¿åŒæ—¶åœæ‰è·¯çº¿ */
+    s_route_on = 0;  g_force_strafe = 0;   /* ÖØÖÃÎ»×ËÍ¬Ê±Í£µôÂ·Ïß */
     __enable_irq();
     Chassis_Hold();
 }
 
-/* å¸¦æœå‘çš„é‡ç½®: yaw_deg æ˜¯è½¦çš„ã€çœŸå®ã€‘è½¦å¤´è§’ (0=å³ 90=ä¸Š -90=ä¸‹ 180=å·¦).
-   æ‘†è½¦ä¸æ­£æ—¶ç”¨å®ƒæŠŠçœŸå®æœå‘å‘Šè¯‰è½¯ä»¶, å¦åˆ™æ•´æ¡è·¯çº¿ä¼šæ•´ä½“æ—‹è½¬ã€‚ */
+/* ´ø³¯ÏòµÄÖØÖÃ: yaw_deg ÊÇ³µµÄ¡¾ÕæÊµ¡¿³µÍ·½Ç (0=ÓÒ 90=ÉÏ -90=ÏÂ 180=×ó).
+   °Ú³µ²»ÕıÊ±ÓÃËü°ÑÕæÊµ³¯Ïò¸æËßÈí¼ş, ·ñÔòÕûÌõÂ·Ïß»áÕûÌåĞı×ª¡£ */
 void Nav_ResetPoseTo(uint8_t row, uint8_t col, float yaw_deg)
 {
     float ya = yaw_deg * 0.0174532925f;
@@ -421,8 +421,8 @@ void Nav_ResetPoseTo(uint8_t row, uint8_t col, float yaw_deg)
     __enable_irq();
 }
 
-/* æŒ‰ã€æ¯«ç±³åæ ‡ã€‘è®¾ä½å§¿: æ¯” <<r row col>> ç²¾ç¡®, å¯è®©è½¦ä¸­å¿ƒåœåœ¨ä»»æ„ç‚¹
-   (ä¾‹å¦‚å¯åœåŒºçœŸæ­£çš„ä¸­å¿ƒ (2250,150) ä¸åœ¨ä»»ä½•æ ¼å¿ƒä¸Š). */
+/* °´¡¾ºÁÃ××ø±ê¡¿ÉèÎ»×Ë: ±È <<r row col>> ¾«È·, ¿ÉÈÃ³µÖĞĞÄÍ£ÔÚÈÎÒâµã
+   (ÀıÈçÆôÍ£ÇøÕæÕıµÄÖĞĞÄ (2250,150) ²»ÔÚÈÎºÎ¸ñĞÄÉÏ). */
 void Nav_SetPoseMm(float x_mm, float y_mm, float yaw_deg)
 {
     float ya = yaw_deg * 0.0174532925f;
@@ -441,14 +441,14 @@ void Nav_SetPoseMm(float x_mm, float y_mm, float yaw_deg)
     Chassis_Hold();
 }
 
-/* ç›¸å¯¹å½“å‰è§’åº¦å†è½¬ deg åº¦(æ­£=é€†æ—¶é’ˆ). ç”¨äºè¿ç»­è½¬å‘æµ‹è¯•, ä¾‹å¦‚ <<A 90>> x16 = 4 åœˆ. */
+/* Ïà¶Ôµ±Ç°½Ç¶ÈÔÙ×ª deg ¶È(Õı=ÄæÊ±Õë). ÓÃÓÚÁ¬Ğø×ªÏò²âÊÔ, ÀıÈç <<A 90>> x16 = 4 È¦. */
 void Nav_RotateBy(float deg)
 {
     float cur = g_pose.yaw * 57.29578f;
     Nav_RotateTo(cur + deg);
 }
 
-/* åŸåœ°è½¬åˆ°æŒ‡å®šè§’åº¦(åº¦), ä¸ç§»åŠ¨. è¿› NAV_ALIGN çŠ¶æ€, è½¬åˆ°ä½åè‡ªåŠ¨å› IDLE. */
+/* Ô­µØ×ªµ½Ö¸¶¨½Ç¶È(¶È), ²»ÒÆ¶¯. ½ø NAV_ALIGN ×´Ì¬, ×ªµ½Î»ºó×Ô¶¯»Ø IDLE. */
 void Nav_RotateTo(float deg)
 {
     Nav_SetDockYaw(deg);
@@ -468,9 +468,9 @@ void Nav_Stop(void)
 }
 
 /**
-  * @brief  è®¾å®šåˆ°ç‚¹åå¯¹å‡†çš„æœå‘
-  * @param  deg  åœ°å›¾åæ ‡è§’åº¦(åº¦): 0=å³(+x) 90=ä¸Š(+y) 180/-180=å·¦ -90=ä¸‹
-  *              ä¼  999 æˆ–è¶…å‡º +-360 è¡¨ç¤ºå–æ¶ˆ
+  * @brief  Éè¶¨µ½µãºó¶Ô×¼µÄ³¯Ïò
+  * @param  deg  µØÍ¼×ø±ê½Ç¶È(¶È): 0=ÓÒ(+x) 90=ÉÏ(+y) 180/-180=×ó -90=ÏÂ
+  *              ´« 999 »ò³¬³ö +-360 ±íÊ¾È¡Ïû
   */
 void Nav_SetDockYaw(float deg)
 {
@@ -501,7 +501,7 @@ void Nav_GetGains(float *kp, float *kd, float *kpy, float *kdy)
 }
 
 /*-----------------------------------------------------------------*
- *  é‡Œç¨‹è®¡: å››è½®æ­£è§£ + yaw, 5ms ç§¯åˆ†
+ *  Àï³Ì¼Æ: ËÄÂÖÕı½â + yaw, 5ms »ı·Ö
  *-----------------------------------------------------------------*/
 void Odom_Update(void)
 {
@@ -512,12 +512,12 @@ void Odom_Update(void)
 
 #if NAV_ACC_FUSE
     {
-        float ax = -g_att.acc[0];                  /* è½¦ä½“å‰åè½´ï¼Œå‰è¿›ä¸ºè´Ÿ */
-        s_acc_lp[0] += 0.02f * (ax - s_acc_lp[0]); /* ä½é€šè¿½é‡åŠ›+é›¶å */
-        float ahp = ax - s_acc_lp[0];              /* é«˜é€šå = è¿åŠ¨åŠ é€Ÿåº¦ */
-        s_va[0] += ahp * 0.005f;                   /* æ®µå†…ç§¯åˆ†æˆé€Ÿåº¦ */
-        vx = 0.75f * vx + 0.25f * s_va[0];         /* G37: æ›´ä¿¡åŠ è®¡ï¼Œå‹æ‰“æ»‘ç´¯ç§¯ */
-        s_va[0] += 0.05f * (g_chassis.fb_vx * g_odom_scale - s_va[0]);  /* æ³„æ¼é˜²æ¼‚ */
+        float ax = -g_att.acc[0];                  /* ³µÌåÇ°ºóÖá£¬Ç°½øÎª¸º */
+        s_acc_lp[0] += 0.02f * (ax - s_acc_lp[0]); /* µÍÍ¨×·ÖØÁ¦+ÁãÆ« */
+        float ahp = ax - s_acc_lp[0];              /* ¸ßÍ¨ºó = ÔË¶¯¼ÓËÙ¶È */
+        s_va[0] += ahp * 0.005f;                   /* ¶ÎÄÚ»ı·Ö³ÉËÙ¶È */
+        vx = 0.75f * vx + 0.25f * s_va[0];         /* G37: ¸üĞÅ¼Ó¼Æ£¬Ñ¹´ò»¬ÀÛ»ı */
+        s_va[0] += 0.05f * (g_chassis.fb_vx * g_odom_scale - s_va[0]);  /* Ğ¹Â©·ÀÆ¯ */
     }
 #endif
 
@@ -527,16 +527,16 @@ void Odom_Update(void)
 }
 
 /*-----------------------------------------------------------------*
- *  è·Ÿéš: è½¦å¤´å¯¹å‡†æ®µæ–¹å‘, æ‹ç‚¹å…ˆåŸåœ°è½¬å‘å†å‰è¿›
+ *  ¸úËæ: ³µÍ·¶Ô×¼¶Î·½Ïò, ¹ÕµãÏÈÔ­µØ×ªÏòÔÙÇ°½ø
  *-----------------------------------------------------------------*/
 
 /*=================================================================
- *  æŒ‰è½¬å‘ç­–ç•¥æŒ‘é€‰æœ¬æ®µç›®æ ‡èˆªå‘
- *  mode 2: è½¦å¤´è·Ÿéšæ®µæ–¹å‘ (åŸè¡Œä¸º)
- *  mode 1: æ®µæ–¹å‘ä¸å½“å‰è½¦å¤´å·® >100 åº¦æ‰è½¬, å¦åˆ™é”è½¦å¤´ç›´æ¥å¹³ç§»
- *          (90 åº¦æ‹å¼¯ç”¨æ¨ªç§»ä»£æ›¿ -> å°‘ä¸€åŠè½¬å‘, ä¹Ÿå°±å°‘ä¸€åŠè½¬å‘æ‰“æ»‘)
- *  mode 0: æ°¸ä¸è½¬, å…¨ç¨‹é”å®šè¿›å…¥æœ¬æ¬¡è§„åˆ’æ—¶çš„è½¦å¤´
- *  g_force_strafe ä¼˜å…ˆ: è¯¥æ®µå¼ºåˆ¶æ¨ªç§»
+ *  °´×ªÏò²ßÂÔÌôÑ¡±¾¶ÎÄ¿±êº½Ïò
+ *  mode 2: ³µÍ·¸úËæ¶Î·½Ïò (Ô­ĞĞÎª)
+ *  mode 1: ¶Î·½ÏòÓëµ±Ç°³µÍ·²î >100 ¶È²Å×ª, ·ñÔòËø³µÍ·Ö±½ÓÆ½ÒÆ
+ *          (90 ¶È¹ÕÍäÓÃºáÒÆ´úÌæ -> ÉÙÒ»°ë×ªÏò, Ò²¾ÍÉÙÒ»°ë×ªÏò´ò»¬)
+ *  mode 0: ÓÀ²»×ª, È«³ÌËø¶¨½øÈë±¾´Î¹æ»®Ê±µÄ³µÍ·
+ *  g_force_strafe ÓÅÏÈ: ¸Ã¶ÎÇ¿ÖÆºáÒÆ
  *=================================================================*/
 static float s_yaw_pick(float seg_yaw)
 {
@@ -545,20 +545,20 @@ static float s_yaw_pick(float seg_yaw)
     if (g_yaw_mode == 1)
     {
         float e = Attitude_WrapPi(seg_yaw - g_pose.yaw);
-        return (fabsf(e) > 1.745f) ? seg_yaw : s_yaw_lock;   /* >100 åº¦æ‰è½¬ */
+        return (fabsf(e) > 1.745f) ? seg_yaw : s_yaw_lock;   /* >100 ¶È²Å×ª */
     }
     return seg_yaw;
 }
 
-/* æ®µèˆªå‘: ä»æ®µèµ·ç‚¹æŒ‡å‘æ®µç»ˆç‚¹ (ä¸–ç•Œç³», rad) */
+/* ¶Îº½Ïò: ´Ó¶ÎÆğµãÖ¸Ïò¶ÎÖÕµã (ÊÀ½çÏµ, rad) */
 static float s_seg_yaw(float x0, float y0, float x1, float y1)
 {
     float dx = x1 - x0, dy = y1 - y0;
-    if (dx * dx + dy * dy < 1.0f) return s_yaw_t;   /* æ®µé•¿<1mm ä¿æŒåŸèˆªå‘ */
+    if (dx * dx + dy * dy < 1.0f) return s_yaw_t;   /* ¶Î³¤<1mm ±£³ÖÔ­º½Ïò */
     return atan2f(dy, dx);
 }
 
-/* æ¨è¿›åˆ°ä¸‹ä¸€èˆªç‚¹: æ–°æ®µèµ·ç‚¹=åˆšè¿‡çš„èˆªç‚¹, æ›´æ–°æ®µèˆªå‘ */
+/* ÍÆ½øµ½ÏÂÒ»º½µã: ĞÂ¶ÎÆğµã=¸Õ¹ıµÄº½µã, ¸üĞÂ¶Îº½Ïò */
 static void s_wp_next(void)
 {
     s_turn_phase = 0;
@@ -593,12 +593,12 @@ static void s_wp_next(void)
     s_seg_y0 = s_wpy[s_wpi - 1];
     s_leg_begin();
 
-    /* æœ€åä¸€æ®µè‹¥æ˜¯ã€ŒçŸ­æ®µã€(<= NAV_SHORT_MM): ä¸å¼ºåˆ¶è½¦å¤´å¯¹å‡†æ®µæ–¹å‘,
-       é”å®šè¿›å…¥è¯¥æ®µæ—¶çš„æœå‘, çº¯å¹³ç§»åˆ°ä½.
-       ç†ç”±: éº¦è½®å¯ä»»æ„æ–¹å‘å¹³ç§»; åˆ°ç‚¹æ‹ç…§/æ‰«ç /æ”¾ç½®å¾€å¾€ä¸éœ€è¦ç‰¹å®šæœå‘,
-       ä¸º 50mm çš„æ¨ªç§»åŸåœ°è½¬ 90 åº¦æ—¢æ…¢åˆå®¹æ˜“è¿‡å†²(å®æµ‹åœ¨æ‰«ç åŒºç™½è½¬ä¸€å¤§åœˆ).
-       é•¿æ®µä»æŒ‰æ®µæ–¹å‘èµ°: ä¾§å‘é•¿æ—¶é—´æ¨ªç§»éº¦è½®æ‰“æ»‘å¤§, é‡Œç¨‹è®¡è¯¯å·®ä¼šç´¯ç§¯.
-       è‹¥ç¡®å®éœ€è¦åˆ°ç‚¹æœå‘, ç”¨ <<f è§’åº¦>> æŒ‡å®š, åˆ°ç‚¹åä¼šè‡ªåŠ¨å¯¹å‡†. */
+    /* ×îºóÒ»¶ÎÈôÊÇ¡¸¶Ì¶Î¡¹(<= NAV_SHORT_MM): ²»Ç¿ÖÆ³µÍ·¶Ô×¼¶Î·½Ïò,
+       Ëø¶¨½øÈë¸Ã¶ÎÊ±µÄ³¯Ïò, ´¿Æ½ÒÆµ½Î».
+       ÀíÓÉ: ÂóÂÖ¿ÉÈÎÒâ·½ÏòÆ½ÒÆ; µ½µãÅÄÕÕ/É¨Âë/·ÅÖÃÍùÍù²»ĞèÒªÌØ¶¨³¯Ïò,
+       Îª 50mm µÄºáÒÆÔ­µØ×ª 90 ¶È¼ÈÂıÓÖÈİÒ×¹ı³å(Êµ²âÔÚÉ¨ÂëÇø°××ªÒ»´óÈ¦).
+       ³¤¶ÎÈÔ°´¶Î·½Ïò×ß: ²àÏò³¤Ê±¼äºáÒÆÂóÂÖ´ò»¬´ó, Àï³Ì¼ÆÎó²î»áÀÛ»ı.
+       ÈôÈ·ÊµĞèÒªµ½µã³¯Ïò, ÓÃ <<f ½Ç¶È>> Ö¸¶¨, µ½µãºó»á×Ô¶¯¶Ô×¼. */
     {
         float sy = s_seg_yaw(s_seg_x0, s_seg_y0, s_wpx[s_wpi], s_wpy[s_wpi]);
         if (s_wpi + 1 >= s_wpn)
@@ -606,18 +606,18 @@ static void s_wp_next(void)
             float lx = s_wpx[s_wpi] - s_seg_x0;
             float ly = s_wpy[s_wpi] - s_seg_y0;
             if (lx * lx + ly * ly <= NAV_SHORT_MM * NAV_SHORT_MM)
-                sy = g_pose.yaw;         /* æœ«æ®µçŸ­: çº¯å¹³ç§» */
+                sy = g_pose.yaw;         /* Ä©¶Î¶Ì: ´¿Æ½ÒÆ */
         }
         s_yaw_t = s_yaw_pick(sy);
     }
 }
 
-/* 2026-11-30: åˆ°ç‚¹åœè½¦åˆ¤å®šã€‚
-   åŸæ¥è¿™é‡Œç”¨çš„æ˜¯ s_wpx[s_wpi] çš„ä»»åŠ¡æ ‡è®° = æœ¬æ®µçš„ã€ç»ˆç‚¹ã€‘, è€Œè¿™å‡ ä¸ªåˆ†æ”¯æ˜¯åœ¨
-   ã€æ®µé¦–ã€‘æ‰§è¡Œçš„ -> è½¦åœ¨æ¯ä¸ªåå­—çš„å‰ä¸€ä¸ªèŠ‚ç‚¹åœè½¦è½¬å‘, åˆ°äº†åå­—æœ¬èº«åè€Œè¢«å¸¦è¿‡ã€‚
-   å®è½¦æ—¥å¿—: åœè½¦æ®µè€—æ—¶ ~5.1s / å¸¦è¿‡æ®µ ~3.1s, ä¸”å¸¦è¿‡æ®µ yaw_dev æœ‰ +4~5 åº¦
-   (è¾¹èµ°è¾¹è½¬), æ­£å¥½å¯¹ä¸Šã€‚æ”¹æˆ"åˆšåˆ°è¾¾çš„é‚£ä¸ªèˆªç‚¹"(s_wpi - 1): è¯¥åœçš„ç«™åœ,
-   çº¯æ‹ç‚¹ç»§ç»­å¸¦è¿‡ã€‚å•ç‚¹å¯¼èˆª <<p>> æ²¡æœ‰ä»»åŠ¡è¡¨ -> æ¯ä¸ªèˆªç‚¹éƒ½åœã€‚ */
+/* 2026-11-30: µ½µãÍ£³µÅĞ¶¨¡£
+   Ô­À´ÕâÀïÓÃµÄÊÇ s_wpx[s_wpi] µÄÈÎÎñ±ê¼Ç = ±¾¶ÎµÄ¡¾ÖÕµã¡¿, ¶øÕâ¼¸¸ö·ÖÖ§ÊÇÔÚ
+   ¡¾¶ÎÊ×¡¿Ö´ĞĞµÄ -> ³µÔÚÃ¿¸öÊ®×ÖµÄÇ°Ò»¸ö½ÚµãÍ£³µ×ªÏò, µ½ÁËÊ®×Ö±¾Éí·´¶ø±»´ø¹ı¡£
+   Êµ³µÈÕÖ¾: Í£³µ¶ÎºÄÊ± ~5.1s / ´ø¹ı¶Î ~3.1s, ÇÒ´ø¹ı¶Î yaw_dev ÓĞ +4~5 ¶È
+   (±ß×ß±ß×ª), ÕıºÃ¶ÔÉÏ¡£¸Ä³É"¸Õµ½´ïµÄÄÇ¸öº½µã"(s_wpi - 1): ¸ÃÍ£µÄÕ¾Í£,
+   ´¿¹Õµã¼ÌĞø´ø¹ı¡£µ¥µãµ¼º½ <<p>> Ã»ÓĞÈÎÎñ±í -> Ã¿¸öº½µã¶¼Í£¡£ */
 static uint8_t s_stop_at(uint8_t wpi)
 {
     if (!rt_line) return 1;
@@ -632,13 +632,13 @@ void Nav_Update(void)
     if (g_nav_state == NAV_MANUAL)
     {
         if (g_nav_manual_wd && (uint32_t)(Tick - s_manual_tick) > NAV_MANUAL_TIMEOUT_MS)
-            g_nav_state = NAV_IDLE;             /* æ‰‹åŠ¨è¶…æ—¶è‡ªåŠ¨åœ */
+            g_nav_state = NAV_IDLE;             /* ÊÖ¶¯³¬Ê±×Ô¶¯Í£ */
         else
             return;
     }
 
-    /* ---- IMU å¤±æ•ˆä¿æŠ¤: yaw å·²ä¸å¯ä¿¡, è‡ªåŠ¨å¯¼èˆªä¸€å¾‹ç«‹åˆ»åœè½¦ ----
-       æ‰‹åŠ¨æ¨¡å¼(v) ä¸å—å½±å“, å› ä¸ºå®ƒåªç”¨è½¦ä½“é€Ÿåº¦, ä¸ä¾èµ– yaw. */
+    /* ---- IMU Ê§Ğ§±£»¤: yaw ÒÑ²»¿ÉĞÅ, ×Ô¶¯µ¼º½Ò»ÂÉÁ¢¿ÌÍ£³µ ----
+       ÊÖ¶¯Ä£Ê½(v) ²»ÊÜÓ°Ïì, ÒòÎªËüÖ»ÓÃ³µÌåËÙ¶È, ²»ÒÀÀµ yaw. */
     if (g_imu_dead && (g_nav_state == NAV_RUN || g_nav_state == NAV_ALIGN))
     {
         Chassis_Hold();
@@ -648,8 +648,8 @@ void Nav_Update(void)
         return;
     }
 
-    /* ---- H3: èˆªå‘åé¦ˆå†»ç»“ä¿æŠ¤ (2026-11-30) ----
-       æœ¬å‡½æ•°åœ¨ TIM4 ä¸­æ–­é‡Œ, ä¸èƒ½ printf; å‘Šè­¦ç”± Nav_RoutePoll() æ‰“å°ã€‚ */
+    /* ---- H3: º½Ïò·´À¡¶³½á±£»¤ (2026-11-30) ----
+       ±¾º¯ÊıÔÚ TIM4 ÖĞ¶ÏÀï, ²»ÄÜ printf; ¸æ¾¯ÓÉ Nav_RoutePoll() ´òÓ¡¡£ */
     if (g_nav_state == NAV_RUN)
     {
         if (fabsf(g_chassis.fb_wz) > NAV_YAWFZ_WZ_MIN &&
@@ -670,14 +670,14 @@ void Nav_Update(void)
     }
     else s_yawfz_t0 = 0;
 
-    /* ---- åˆ°ç‚¹åå¯¹å‡†æŒ‡å®šæœå‘ ---- */
+    /* ---- µ½µãºó¶Ô×¼Ö¸¶¨³¯Ïò ---- */
     if (g_nav_state == NAV_ALIGN)
     {
         s_yaw_dbg = s_dock_yaw;          /* G4: telemetry = real dock target */
         yaw_err = Attitude_WrapPi(s_dock_yaw - g_pose.yaw);
         wz = s_kp_yaw * yaw_err - s_kd_yaw * g_att.yaw_rate;
-        /* 0.030 rad = 1.72 åº¦, å¤ªæ¾: å®æµ‹æ€»åœåœ¨ 1.5 åº¦å·¦å³.
-           æ”¶åˆ° 0.0087 rad = 0.5 åº¦ */
+        /* 0.030 rad = 1.72 ¶È, Ì«ËÉ: Êµ²â×ÜÍ£ÔÚ 1.5 ¶È×óÓÒ.
+           ÊÕµ½ 0.0087 rad = 0.5 ¶È */
         if (fabsf(yaw_err) < 0.0087f)
         {
             s_turn_ms = 0;
@@ -687,9 +687,9 @@ void Nav_Update(void)
         }
         if (wz >  s_turn_wz_max) wz =  s_turn_wz_max;
         if (wz < -s_turn_wz_max) wz = -s_turn_wz_max;
-        /* æ­»åŒºè¡¥å¿: ä¸è¿è¡Œæ®µçš„è½¬å‘åˆ†æ”¯ä¿æŒä¸€è‡´ã€‚
-           å°¾æ®µ wz = 4.0 * err, å·® 0.5 åº¦æ—¶åªæœ‰ 0.035 rad/s, éº¦è½®é™æ‘©æ“¦è½¬ä¸åŠ¨,
-           ä¼šä¸€ç›´ç­‰åˆ° NAV_TURN_TIMEOUT_MS åˆ¤ why=2 å¤±è´¥ (180 åº¦å¯¹å‡†å¿…è¸©)ã€‚ */
+        /* ËÀÇø²¹³¥: ÓëÔËĞĞ¶ÎµÄ×ªÏò·ÖÖ§±£³ÖÒ»ÖÂ¡£
+           Î²¶Î wz = 4.0 * err, ²î 0.5 ¶ÈÊ±Ö»ÓĞ 0.035 rad/s, ÂóÂÖ¾²Ä¦²Á×ª²»¶¯,
+           »áÒ»Ö±µÈµ½ NAV_TURN_TIMEOUT_MS ÅĞ why=2 Ê§°Ü (180 ¶È¶Ô×¼±Ø²È)¡£ */
         if (fabsf(wz) < NAV_TURN_MIN_WZ)
             wz = (yaw_err > 0.0f) ? NAV_TURN_MIN_WZ : -NAV_TURN_MIN_WZ;
         if (s_turn_ms == 0) s_turn_ms = Tick;
@@ -705,8 +705,8 @@ void Nav_Update(void)
         return;
     }
 
-    /* ---- éè¿è¡Œæ€(IDLE/DONE/FAIL): ä¸€å¾‹ç¡¬åœ, ä¸åšèˆªå‘ä¿æŒ ----
-       å¦åˆ™ s_yaw_t ä¿ç•™ä¸Šä¸€æ®µèˆªå‘ + IMU é›¶åæ¼‚ç§» -> æŒç»­è¾“å‡º wz -> è½¦åŸåœ°è‡ªè½¬ */
+    /* ---- ·ÇÔËĞĞÌ¬(IDLE/DONE/FAIL): Ò»ÂÉÓ²Í£, ²»×öº½Ïò±£³Ö ----
+       ·ñÔò s_yaw_t ±£ÁôÉÏÒ»¶Îº½Ïò + IMU ÁãÆ«Æ¯ÒÆ -> ³ÖĞøÊä³ö wz -> ³µÔ­µØ×Ô×ª */
     if (g_nav_state != NAV_RUN || s_wpn == 0)
     {
         s_turn_phase = 0;
@@ -714,17 +714,17 @@ void Nav_Update(void)
         return;
     }
 
-    /* ================= æ¨¡å¼ 3: çº¯è¿½è¸ªåœ†å¼§è¿‡æ¸¡ =================
-       ä¸åœè½¦ã€ä¸åŸåœ°è½¬: åœ¨è·¯å¾„ä¸Šå–ã€Œå‰ç»ç‚¹ã€(è½¦æŠ•å½±ç‚¹å‰æ–¹ s_carrot_mm å¤„),
-       è½¦æœå®ƒèµ°, è½¬è§’å¤§æ—¶è‡ªåŠ¨é™é€Ÿã€‚å‰ç»ç‚¹è¶Šè¿‡æ‹ç‚¹åè‡ªåŠ¨åˆ‡ä¸‹ä¸€æ®µ,
-       äºæ˜¯æ‹è§’è¢«èµ°æˆåœ†å¼§è€Œä¸æ˜¯ã€Œåœä¸‹-è½¬-å†èµ°ã€ã€‚
-       æ³¨æ„: åœ†å¼§ä¼šåˆ‡åˆ°è·¯å¾„å†…ä¾§, çª„é€šé“é‡Œæ…ç”¨ã€‚ */
+    /* ================= Ä£Ê½ 3: ´¿×·×ÙÔ²»¡¹ı¶É =================
+       ²»Í£³µ¡¢²»Ô­µØ×ª: ÔÚÂ·¾¶ÉÏÈ¡¡¸Ç°Õ°µã¡¹(³µÍ¶Ó°µãÇ°·½ s_carrot_mm ´¦),
+       ³µ³¯Ëü×ß, ×ª½Ç´óÊ±×Ô¶¯½µËÙ¡£Ç°Õ°µãÔ½¹ı¹Õµãºó×Ô¶¯ÇĞÏÂÒ»¶Î,
+       ÓÚÊÇ¹Õ½Ç±»×ß³ÉÔ²»¡¶ø²»ÊÇ¡¸Í£ÏÂ-×ª-ÔÙ×ß¡¹¡£
+       ×¢Òâ: Ô²»¡»áÇĞµ½Â·¾¶ÄÚ²à, Õ­Í¨µÀÀïÉ÷ÓÃ¡£ */
     /* ================= mode 3: point-to-point + turn at waypoint =================
-       G10: é‡‡ç”¨çœèµ› GO_To(x,y,dyaw) çš„è¯­ä¹‰ï¼Œä¸åšè¿ç»­çº¯è¿½è¸ªã€‚
-       1) ç›´è¡Œæ®µï¼šè½¦å¤´é”ã€Œä¸Šä¸€æ®µæ–¹å‘ã€ï¼ˆä¸€å®šæ˜¯ 0/90/180ï¼‰ï¼Œåªæœèˆªç‚¹å¹³ç§»ï¼›
-       2) å‰©ä½™ <= NAV_TURN_LATE_MM(100mm) æ‰ç”©å¤´å¯¹å‡†æœ¬æ®µæ–¹å‘ï¼›
-       3) æ¨è¿› = ä½ç½®åˆ°ä½(NAV_ARRIVE_MM) && è§’åº¦åˆ°ä½(5deg)ï¼šåˆ°ç‚¹è½¬å®Œæ‰èµ°ä¸‹ä¸€æ®µã€‚
-       è¿™æ ·è½¬å‘é›†ä¸­åœ¨èˆªç‚¹å‰ 100mmï¼Œä¸ä¼šæ•´æ®µæ–œèµ°ï¼Œä¹Ÿä¸ä¼šé”åœ¨ 45 åº¦ä¸­é—´è§’ã€‚ */
+       G10: ²ÉÓÃÊ¡Èü GO_To(x,y,dyaw) µÄÓïÒå£¬²»×öÁ¬Ğø´¿×·×Ù¡£
+       1) Ö±ĞĞ¶Î£º³µÍ·Ëø¡¸ÉÏÒ»¶Î·½Ïò¡¹£¨Ò»¶¨ÊÇ 0/90/180£©£¬Ö»³¯º½µãÆ½ÒÆ£»
+       2) Ê£Óà <= NAV_TURN_LATE_MM(100mm) ²ÅË¦Í·¶Ô×¼±¾¶Î·½Ïò£»
+       3) ÍÆ½ø = Î»ÖÃµ½Î»(NAV_ARRIVE_MM) && ½Ç¶Èµ½Î»(5deg)£ºµ½µã×ªÍê²Å×ßÏÂÒ»¶Î¡£
+       ÕâÑù×ªÏò¼¯ÖĞÔÚº½µãÇ° 100mm£¬²»»áÕû¶ÎĞ±×ß£¬Ò²²»»áËøÔÚ 45 ¶ÈÖĞ¼ä½Ç¡£ */
     if (g_yaw_mode == 3)
     {
         float ux, uy, ul, lx, ly, fx, fy, fd, seg_yaw, yaw_ref, ye;
@@ -795,42 +795,42 @@ void Nav_Update(void)
         return;
     }
 
-    /* ---- èˆªå‘ç¯: ç›®æ ‡ = å½“å‰æ®µæ–¹å‘ (ä»…è¿è¡Œæ®µå·¥ä½œ) ---- */
+    /* ---- º½Ïò»·: Ä¿±ê = µ±Ç°¶Î·½Ïò (½öÔËĞĞ¶Î¹¤×÷) ---- */
     s_yaw_dbg = s_yaw_t;                  /* G4: telemetry = real heading target */
-    /* G66: ä»»åŠ¡ç‚¹åˆ¤å®š â€”â€” åªæœ‰ä»»åŠ¡ç‚¹æ‰åœè½¦è½¬å‘ */
+    /* G66: ÈÎÎñµãÅĞ¶¨ ¡ª¡ª Ö»ÓĞÈÎÎñµã²ÅÍ£³µ×ªÏò */
     s_is_task_now = 1;
-    if (rt_line) s_is_task_now = s_stop_at(s_wpi);   /* ä»»åŠ¡æ ‡è®°éšèˆªç‚¹èµ°, ä¸å†é åæ ‡ +-10mm åŒ¹é… */
+    if (rt_line) s_is_task_now = s_stop_at(s_wpi);   /* ÈÎÎñ±ê¼ÇËæº½µã×ß, ²»ÔÙ¿¿×ø±ê +-10mm Æ¥Åä */
 
     yaw_err = Attitude_WrapPi(s_yaw_t - g_pose.yaw);
     wz = s_kp_yaw * yaw_err - s_kd_yaw * g_att.yaw_rate;
 
-    /* G51: ç¬¬ä¸€æ®µï¼ˆå‡ºå¯åœåŒºï¼‰æ–œå‘å¹³ç§» â€”â€” è½¦å¤´ä¸åŠ¨ã€ä¸åŸåœ°è½¬ã€‚
-       è½¦é•¿ 270ï¼Œè½¬åˆ°æ–œè§’ååŒ…å›´ç›’ä¼šè¶…å‡ºå¯åœåŒºè§’è½ï¼Œæ‰€ä»¥è¿™ä¸€æ®µä¿æŒè½¦å¤´,
-       ç”¨ vx+vy åˆæˆç›´æ¥å¹³ç§»å‡ºå»ã€‚åç»­æ®µæ¢å¤æ­£å¸¸ mode2ã€‚ */
+    /* G51: µÚÒ»¶Î£¨³öÆôÍ£Çø£©Ğ±ÏòÆ½ÒÆ ¡ª¡ª ³µÍ·²»¶¯¡¢²»Ô­µØ×ª¡£
+       ³µ³¤ 270£¬×ªµ½Ğ±½Çºó°üÎ§ºĞ»á³¬³öÆôÍ£Çø½ÇÂä£¬ËùÒÔÕâÒ»¶Î±£³Ö³µÍ·,
+       ÓÃ vx+vy ºÏ³ÉÖ±½ÓÆ½ÒÆ³öÈ¥¡£ºóĞø¶Î»Ö¸´Õı³£ mode2¡£ */
     if (s_wpi == 1)
     {
-        s_turn_phase = 2;      /* ç›´æ¥è¿›å…¥å¹³ç§»ç›¸ */
-        wz = 0.0f;             /* ä¸è½¬è½¦å¤´ */
+        s_turn_phase = 2;      /* Ö±½Ó½øÈëÆ½ÒÆÏà */
+        wz = 0.0f;             /* ²»×ª³µÍ· */
     }
 
-    /* ---- æ‹ç‚¹çŠ¶æ€æœº: 0=éœ€è¦å¯¹å‡†  1=åœç¨³é©»ç•™  2=å·²æ”¾è¡Œ(ä¹‹åè¿ç»­å¹³ç§») ---- */
+    /* ---- ¹Õµã×´Ì¬»ú: 0=ĞèÒª¶Ô×¼  1=Í£ÎÈ×¤Áô  2=ÒÑ·ÅĞĞ(Ö®ºóÁ¬ĞøÆ½ÒÆ) ---- */
     if (s_turn_phase != 0 && fabsf(yaw_err) > NAV_TURN_GATE)
-        s_turn_phase = 0;              /* å¹³ç§»ä¸­èˆªå‘è·‘åè¿‡å¤§ -> é‡æ–°åœä¸‹å¯¹å‡† */
+        s_turn_phase = 0;              /* Æ½ÒÆÖĞº½ÏòÅÜÆ«¹ı´ó -> ÖØĞÂÍ£ÏÂ¶Ô×¼ */
 
     if (s_turn_phase == 0 && s_is_task_now)
     {
         if (fabsf(yaw_err) > NAV_TURN_GATE ||
             fabsf(g_att.yaw_rate) > NAV_TURN_SETTLE_RATE)
         {
-            /* é™é€Ÿ: å››è½®åŒæ—¶æœ€å¤§å‡ºåŠ›ç”µæµå³°å€¼å¤§, ä¸”éº¦è½®åŸåœ°è½¬æ˜“æ‰“æ»‘ */
+            /* ÏŞËÙ: ËÄÂÖÍ¬Ê±×î´ó³öÁ¦µçÁ÷·åÖµ´ó, ÇÒÂóÂÖÔ­µØ×ªÒ×´ò»¬ */
             if (wz >  s_turn_wz_max) wz =  s_turn_wz_max;
             if (wz < -s_turn_wz_max) wz = -s_turn_wz_max;
 
-            /* æ­»åŒºè¡¥å¿: è§’åº¦è¿˜å·®å¾—å¤šæ—¶ä¿è¯æœ€å°è§’é€Ÿåº¦, å¦åˆ™éº¦è½®é™æ‘©æ“¦ä¼šè®©å®ƒå¡åœ¨æœ€åå‡ åº¦ */
+            /* ËÀÇø²¹³¥: ½Ç¶È»¹²îµÃ¶àÊ±±£Ö¤×îĞ¡½ÇËÙ¶È, ·ñÔòÂóÂÖ¾²Ä¦²Á»áÈÃËü¿¨ÔÚ×îºó¼¸¶È */
             if (fabsf(yaw_err) > NAV_TURN_GATE && fabsf(wz) < NAV_TURN_MIN_WZ)
                 wz = (yaw_err > 0.0f) ? NAV_TURN_MIN_WZ : -NAV_TURN_MIN_WZ;
 
-            /* è¶…æ—¶: è½¬ä¸åŠ¨å°±åˆ¤å¤±è´¥, ç»ä¸æ— é™è½¬ */
+            /* ³¬Ê±: ×ª²»¶¯¾ÍÅĞÊ§°Ü, ¾ø²»ÎŞÏŞ×ª */
             if (s_turn_ms == 0) s_turn_ms = Tick;
             else if ((uint32_t)(Tick - s_turn_ms) > NAV_TURN_TIMEOUT_MS)
             {
@@ -844,36 +844,36 @@ void Nav_Update(void)
             Chassis_SetBodyVel(0.0f, 0.0f, wz);
             return;
         }
-        /* è§’åº¦å’Œè§’é€Ÿåº¦éƒ½åˆ°ä½ -> è¿›å…¥åœç¨³é©»ç•™ */
+        /* ½Ç¶ÈºÍ½ÇËÙ¶È¶¼µ½Î» -> ½øÈëÍ£ÎÈ×¤Áô */
         s_turn_phase = 1;
         s_settle_t0  = Tick;
         s_settle_ms  = Tick;
         s_turn_ms    = 0;
     }
 
-    /* ---- åœç¨³é©»ç•™: å‘½ä»¤é›¶é€Ÿåº¦, ç­‰å®é™…åé¦ˆé€Ÿåº¦çœŸçš„å½’é›¶, å¹¶ä¿æŒä¸€å°æ®µæ—¶é—´ ----
-       ä¿® bug: åŸæ¥é©»ç•™ç»“æŸåç«‹åˆ»æŠŠæ ‡å¿—æ¸… 0, ä¸‹ä¸€å‘¨æœŸåˆä»å¤´è¿›å…¥é©»ç•™,
-       ç»“æœ 120ms é‡Œåªæœ‰ 5ms åœ¨å¹³ç§» -> è½¦å‡ ä¹ä¸åŠ¨ã€‚æ”¹æˆ phase 2 æ”¾è¡Œåä¿æŒã€‚ */
+    /* ---- Í£ÎÈ×¤Áô: ÃüÁîÁãËÙ¶È, µÈÊµ¼Ê·´À¡ËÙ¶ÈÕæµÄ¹éÁã, ²¢±£³ÖÒ»Ğ¡¶ÎÊ±¼ä ----
+       ĞŞ bug: Ô­À´×¤Áô½áÊøºóÁ¢¿Ì°Ñ±êÖ¾Çå 0, ÏÂÒ»ÖÜÆÚÓÖ´ÓÍ·½øÈë×¤Áô,
+       ½á¹û 120ms ÀïÖ»ÓĞ 5ms ÔÚÆ½ÒÆ -> ³µ¼¸ºõ²»¶¯¡£¸Ä³É phase 2 ·ÅĞĞºó±£³Ö¡£ */
     if (s_turn_phase == 1 && s_is_task_now)
     {
         if (fabsf(g_chassis.fb_vx) > NAV_SETTLE_V ||
             fabsf(g_chassis.fb_vy) > NAV_SETTLE_V ||
             fabsf(g_chassis.fb_wz) > NAV_SETTLE_WZ)
-            s_settle_ms = Tick;                     /* è¿˜åœ¨åŠ¨: é‡æ–°è®¡æ—¶ */
+            s_settle_ms = Tick;                     /* »¹ÔÚ¶¯: ÖØĞÂ¼ÆÊ± */
         Chassis_SetBodyVel(0.0f, 0.0f, 0.0f);
         s_v_cmd = 0.0f;                  /* G19: stopped -> next leg ramps from 0 */
         if ((uint32_t)(Tick - s_settle_ms) < (uint32_t)g_nav_settle_ms &&
             (uint32_t)(Tick - s_settle_t0)  < ((uint32_t)g_nav_settle_ms + NAV_SETTLE_MAX_EXTRA))
             return;
-        s_turn_phase = 2;                           /* æ”¾è¡Œ, ä¹‹åè¿ç»­å¹³ç§» */
+        s_turn_phase = 2;                           /* ·ÅĞĞ, Ö®ºóÁ¬ĞøÆ½ÒÆ */
     }
 
-    /* ---- è¯¯å·® ---- */
+    /* ---- Îó²î ---- */
     ex = s_wpx[s_wpi] - g_pose.x;
     ey = s_wpy[s_wpi] - g_pose.y;
     d  = sqrtf(ex * ex + ey * ey);
-    /* ---- 2026-11-30: æœ¬æ®µèµ°ç›´ç¨‹åº¦é‡‡æ ·(åªå–ç›´æ®µä¸­éƒ¨çš„æœ‰æ•ˆåŒºé—´) ---- */
-    if (fabsf(g_att.yaw_rate) < 0.35f)      /* æ­£åœ¨ç”©å¤´çš„é‡‡æ ·ä¸¢æ‰ */
+    /* ---- 2026-11-30: ±¾¶Î×ßÖ±³Ì¶È²ÉÑù(Ö»È¡Ö±¶ÎÖĞ²¿µÄÓĞĞ§Çø¼ä) ---- */
+    if (fabsf(g_att.yaw_rate) < 0.35f)      /* ÕıÔÚË¦Í·µÄ²ÉÑù¶ªµô */
     {
         float lx = s_wpx[s_wpi] - s_seg_x0;
         float ly = s_wpy[s_wpi] - s_seg_y0;
@@ -892,7 +892,7 @@ void Nav_Update(void)
         }
     }
 
-    /* ---- åˆ°ç‚¹/è¶Šè¿‡åˆ¤æ® ---- */
+    /* ---- µ½µã/Ô½¹ıÅĞ¾İ ---- */
     if (d < ((s_wpi + 1 >= s_wpn) ? NAV_FINAL_MM : NAV_ARRIVE_MM))
     {
         /* G16: waypoint position reset (grid snapping).
@@ -901,9 +901,9 @@ void Nav_Update(void)
            route. Heading is NOT touched (IMU owns it). Provincial firmware does
            the same via GO_SetTaskPos(). */
         {
-            /* G37: è½¯çº æ­£ã€‚åŸå…ˆæŠŠåæ ‡å†™æ­»åˆ°èˆªç‚¹ï¼Œç­‰äºæŠŠ"è½¦å…¶å®æ²¡åˆ°"è¿™ä»¶äº‹æ©ç›–æ‰ï¼Œ
-               ä¸‹ä¸€æ®µç»§ç»­åã€‚ç°åœ¨åªæ‹‰ 70%ï¼Œä¸”åå·® >80mm æ—¶ä¸çº æ­£ï¼ˆé‚£è¯´æ˜è½¦çœŸæ²¡åˆ°ï¼Œ
-               å¼ºè¡Œæ”¹å†™åªä¼šè®©è½¨è¿¹è·³å˜ï¼‰ã€‚ */
+            /* G37: Èí¾ÀÕı¡£Ô­ÏÈ°Ñ×ø±êĞ´ËÀµ½º½µã£¬µÈÓÚ°Ñ"³µÆäÊµÃ»µ½"Õâ¼şÊÂÑÚ¸Çµô£¬
+               ÏÂÒ»¶Î¼ÌĞøÆ«¡£ÏÖÔÚÖ»À­ 70%£¬ÇÒÆ«²î >80mm Ê±²»¾ÀÕı£¨ÄÇËµÃ÷³µÕæÃ»µ½£¬
+               Ç¿ĞĞ¸ÄĞ´Ö»»áÈÃ¹ì¼£Ìø±ä£©¡£ */
             float dx = s_wpx[s_wpi] - g_pose.x;
             float dy = s_wpy[s_wpi] - g_pose.y;
             if (fabsf(dx) < 80.0f && fabsf(dy) < 80.0f)
@@ -926,23 +926,23 @@ void Nav_Update(void)
             ux /= ul;  uy /= ul;
             if (((-ex) * ux + (-ey) * uy) > NAV_PASS_MM)
             {
-                s_wp_next();          /* è¶Šè¿‡å³æ¨è¿›, ä¸åœè½¦ */
+                s_wp_next();          /* Ô½¹ı¼´ÍÆ½ø, ²»Í£³µ */
                 return;
             }
         }
     }
 
-    /* ---- ä¸–ç•Œ -> è½¦ä½“ ---- */
+    /* ---- ÊÀ½ç -> ³µÌå ---- */
     c = cosf(g_pose.yaw);
     s = sinf(g_pose.yaw);
     bx = ( ex * c + ey * s) * 0.001f;
     by = (-ex * s + ey * c) * 0.001f;
 
-    /* ---- ä½ç½®ç¯ + é€Ÿåº¦é˜»å°¼ (vy åªåšå°çš„æ¨ªå‘çº å) ---- */
+    /* ---- Î»ÖÃ»· + ËÙ¶È×èÄá (vy Ö»×öĞ¡µÄºáÏò¾ÀÆ«) ---- */
     vx = s_kp_pos * bx - s_kd_pos * g_chassis.fb_vx;
     vy = s_kp_pos * by - s_kd_pos * g_chassis.fb_vy;
 
-    /* ---- åˆ°ç‚¹å‰æŒ‰è·ç¦»é™é€Ÿ (å‡é€Ÿåº¦ 0.8 m/s^2) ---- */
+    /* ---- µ½µãÇ°°´¾àÀëÏŞËÙ (¼õËÙ¶È 0.8 m/s^2) ---- */
     vlim = sqrtf(2.0f * g_nav_a_dec * d * 0.001f);   /* T: max allowed by braking */
     if (vlim > s_nav_vmax) vlim = s_nav_vmax;
     /* G19: S-curve - limit the change of the speed command per 5ms tick */
@@ -964,7 +964,7 @@ void Nav_Update(void)
 }
 
 /*-----------------------------------------------------------------*/
-/* æŠŠ s_tx/s_ty åŸå­åœ°äº¤ç»™ä¸­æ–­ */
+/* °Ñ s_tx/s_ty Ô­×ÓµØ½»¸øÖĞ¶Ï */
 static void s_commit(void)
 {
     uint8_t i;
@@ -987,8 +987,8 @@ static void s_commit(void)
     s_seg_x0 = g_pose.x;
     s_seg_y0 = g_pose.y;
 
-    /* è‹¥é¦–ä¸ªèˆªç‚¹å°±åœ¨è„šä¸‹(<=40mm), è·³è¿‡å®ƒ, æ”¹ç”¨ç¬¬äºŒç‚¹çš„æ–¹å‘å®šèˆªå‘.
-       å¦åˆ™ s_yaw_t ä¼šæŒ‡æˆ'åˆ°æ ¼å¿ƒ'çš„æ–œè§’, è½¦å…ˆåŸåœ°ä¹±è½¬ä¸€å¤§åœˆæ‰å¼€å§‹èµ°. */
+    /* ÈôÊ×¸öº½µã¾ÍÔÚ½ÅÏÂ(<=40mm), Ìø¹ıËü, ¸ÄÓÃµÚ¶şµãµÄ·½Ïò¶¨º½Ïò.
+       ·ñÔò s_yaw_t »áÖ¸³É'µ½¸ñĞÄ'µÄĞ±½Ç, ³µÏÈÔ­µØÂÒ×ªÒ»´óÈ¦²Å¿ªÊ¼×ß. */
     if (s_wpn >= 2)
     {
         float d0x = s_wpx[0] - g_pose.x;
@@ -1011,7 +1011,7 @@ static void s_commit(void)
     g_nav_state = NAV_RUN;
     __enable_irq();
 
-    /* ---- è°ƒè¯•: æ‰“å°èˆªç‚¹è¡¨ä¸å„æ®µèˆªå‘ ---- */
+    /* ---- µ÷ÊÔ: ´òÓ¡º½µã±íÓë¸÷¶Îº½Ïò ---- */
     printf("# WP total=%d  pose=(%.0f,%.0f) yaw=%.1f deg\r\n",
            s_wpn, g_pose.x, g_pose.y, g_pose.yaw * 57.29578f);
     for (i = 0; i < s_wpn; i++)
@@ -1028,11 +1028,11 @@ static void s_commit(void)
 }
 
 /*-----------------------------------------------------------------*
- *  æ­£äº¤åŒ–: æŠŠæ–œçº¿æ®µæŠ˜æˆ L å½¢(ä¸¤æ¡æ­£äº¤è…¿),
- *  æ‹è§’ä¼˜å…ˆå»¶ç»­å½“å‰è½¦å¤´æ–¹å‘, å¹¶åˆå¹¶å…±çº¿èˆªç‚¹.
- *  ç»“æœ: æ‰€æœ‰èˆªæ®µéƒ½å¹³è¡Œäºåœ°å›¾è½´, æ‹ç‚¹å…¨æ˜¯ 90 åº¦
+ *  Õı½»»¯: °ÑĞ±Ïß¶ÎÕÛ³É L ĞÎ(Á½ÌõÕı½»ÍÈ),
+ *  ¹Õ½ÇÓÅÏÈÑÓĞøµ±Ç°³µÍ··½Ïò, ²¢ºÏ²¢¹²Ïßº½µã.
+ *  ½á¹û: ËùÓĞº½¶Î¶¼Æ½ĞĞÓÚµØÍ¼Öá, ¹ÕµãÈ«ÊÇ 90 ¶È
  *-----------------------------------------------------------------*/
-/* åˆå¹¶å…±çº¿: è¿ç»­ä¸‰ç‚¹æ–¹å‘ç›¸åŒåˆ™å»æ‰ä¸­é—´ç‚¹ */
+/* ºÏ²¢¹²Ïß: Á¬ĞøÈıµã·½ÏòÏàÍ¬ÔòÈ¥µôÖĞ¼äµã */
 static void s_merge_collinear(void)
 {
     uint8_t i, m = 0;
@@ -1053,7 +1053,7 @@ static void s_merge_collinear(void)
                 float cr = (ax * by - ay * bx) / (la * lb);
                 if (fabsf(cr) < 0.05f && (ax * bx + ay * by) > 0.0f)
                 {
-                    s_ox[m - 1] = s_tx[i];      /* è¦†ç›–ä¸Šä¸€ç‚¹, ä¸æ–°å¢ */
+                    s_ox[m - 1] = s_tx[i];      /* ¸²¸ÇÉÏÒ»µã, ²»ĞÂÔö */
                     s_oy[m - 1] = s_ty[i];
                     continue;
                 }
@@ -1072,7 +1072,7 @@ static void s_merge_collinear(void)
     s_tn = m;
 }
 
-/* å»æ‰ä¸å‰ä¸€ç‚¹è·ç¦» < minmm çš„ä¸­é—´ç‚¹(é¦–å°¾ä¿ç•™) */
+/* È¥µôÓëÇ°Ò»µã¾àÀë < minmm µÄÖĞ¼äµã(Ê×Î²±£Áô) */
 static void s_drop_short(float minmm)
 {
     uint8_t i, m = 1;
@@ -1095,9 +1095,9 @@ static void s_drop_short(float minmm)
 
 static void s_emit(uint8_t *m, float x, float y, uint8_t task)
 {
-    if (*m >= NAV_WP_MAX) return;               /* å®¹é‡ä¿æŠ¤ */
+    if (*m >= NAV_WP_MAX) return;               /* ÈİÁ¿±£»¤ */
 
-    /* åˆå¹¶å…±çº¿: ä¸ä¸Šä¸€ç‚¹æ–¹å‘ç›¸åŒåˆ™è¦†ç›–ä¸Šä¸€ç‚¹ */
+    /* ºÏ²¢¹²Ïß: ÓëÉÏÒ»µã·½ÏòÏàÍ¬Ôò¸²¸ÇÉÏÒ»µã */
     if (*m >= 2)
     {
         float ax = s_ox[*m - 1] - s_ox[*m - 2];
@@ -1186,7 +1186,7 @@ static void s_ortho(void)
         float x1 = s_tx[i],     y1 = s_ty[i];
         float ax = x1 - x0, ay = y1 - y0;
 
-        /* G69: ç¬¬ä¸€æ®µä¿ç•™æ–œçº¿ï¼ˆèµ·æ­¥æ–œå‘ä¾§ç§»ï¼‰ï¼Œä¸æŠ˜ L */
+        /* G69: µÚÒ»¶Î±£ÁôĞ±Ïß£¨Æğ²½Ğ±Ïò²àÒÆ£©£¬²»ÕÛ L */
         if (i == 1 && fabsf(ax) > 20.0f && fabsf(ay) > 20.0f)
         {
             s_emit(&m, x1, y1, 0);
@@ -1244,11 +1244,11 @@ static void s_ortho(void)
     s_tn = m;
 }
 
-/* æ ¼åºåˆ— -> æ¯«ç±³ç‚¹ + è§†çº¿ç®€åŒ– */
+/* ¸ñĞòÁĞ -> ºÁÃ×µã + ÊÓÏß¼ò»¯ */
 static void s_build_from_cells(int n)
 {
     int i, j;
-    s_task_valid = 0;   /* å•ç‚¹å¯¼èˆªæ²¡æœ‰ä»»åŠ¡è¡¨ */
+    s_task_valid = 0;   /* µ¥µãµ¼º½Ã»ÓĞÈÎÎñ±í */
     s_tn = 0;
     for (i = 0; i < n; i++)
     {
@@ -1257,15 +1257,15 @@ static void s_build_from_cells(int n)
         s_px[i] = (int16_t)x;
         s_py[i] = (int16_t)y;
     }
-    /* ç²¾ç¡®ç»ˆç‚¹: ç”¨ <<p>> è¯·æ±‚çš„ mm å–ä»£æœ€åä¸€ä¸ªæ ¼å¿ƒ(ä»åœ¨åŒä¸€æ ¼å†…),
-       è®©åé¢çš„è§†çº¿ç®€åŒ–ä¸æ­£äº¤åŒ–è‡ªç„¶æŠ˜ L, ä¸ä¼šäº‹åå¤šæ’ä¸€æ®µå€’é€€å°æ®µ. */
+    /* ¾«È·ÖÕµã: ÓÃ <<p>> ÇëÇóµÄ mm È¡´ú×îºóÒ»¸ö¸ñĞÄ(ÈÔÔÚÍ¬Ò»¸ñÄÚ),
+       ÈÃºóÃæµÄÊÓÏß¼ò»¯ÓëÕı½»»¯×ÔÈ»ÕÛ L, ²»»áÊÂºó¶à²åÒ»¶Îµ¹ÍËĞ¡¶Î. */
     if (s_goal_exact && n > 1)
     {
         s_px[n - 1] = (int16_t)s_goal_x;
         s_py[n - 1] = (int16_t)s_goal_y;
     }
-    /* èµ·ç‚¹: ç”¨è½¦çš„çœŸå®ä½å§¿, ä¸ç”¨æ ¼å¿ƒ.
-       ç”¨æ ¼å¿ƒä¼šå‡­ç©ºå¤šå‡ºä¸€æ®µ'å…ˆèµ°åˆ°æ ¼å¿ƒ'çš„æ–œçº¿, åˆå§‹èˆªå‘è¢«ç®—æˆæ–œè§’ -> åŸåœ°ä¹±è½¬. */
+    /* Æğµã: ÓÃ³µµÄÕæÊµÎ»×Ë, ²»ÓÃ¸ñĞÄ.
+       ÓÃ¸ñĞÄ»áÆ¾¿Õ¶à³öÒ»¶Î'ÏÈ×ßµ½¸ñĞÄ'µÄĞ±Ïß, ³õÊ¼º½Ïò±»Ëã³ÉĞ±½Ç -> Ô­µØÂÒ×ª. */
     s_px[0] = (int16_t)g_pose.x;
     s_py[0] = (int16_t)g_pose.y;
     s_tx[0] = g_pose.x;
@@ -1293,14 +1293,14 @@ static void s_build_from_cells(int n)
         }
     }
 
-    s_ortho();                          /* æ–œçº¿æŠ˜ L, å…¨æ®µæ­£äº¤åŒ– */
-    s_drop_short(25.0f);                /* åˆå¹¶ <25mm çš„ç¢è…¿(ç²¾ç¡®ç»ˆç‚¹å¸¸è§), é¿å…å¤šä½™çš„ 90 åº¦è½¬å‘ */
-    s_merge_collinear();                /* å†åˆå¹¶æ–¹å‘ç›¸åŒçš„è¿ç»­ç‚¹, å°‘ä¸€æ¬¡åˆ°ç‚¹åˆ¤æ®/å‡é€Ÿ */
+    s_ortho();                          /* Ğ±ÏßÕÛ L, È«¶ÎÕı½»»¯ */
+    s_drop_short(25.0f);                /* ºÏ²¢ <25mm µÄËéÍÈ(¾«È·ÖÕµã³£¼û), ±ÜÃâ¶àÓàµÄ 90 ¶È×ªÏò */
+    s_merge_collinear();                /* ÔÙºÏ²¢·½ÏòÏàÍ¬µÄÁ¬Ğøµã, ÉÙÒ»´Îµ½µãÅĞ¾İ/¼õËÙ */
 }
 
 /**
-  * @brief  è§„åˆ’åˆ°æŒ‡å®šæ ¼å­
-  * @retval 1 æˆåŠŸ  0 å¤±è´¥
+  * @brief  ¹æ»®µ½Ö¸¶¨¸ñ×Ó
+  * @retval 1 ³É¹¦  0 Ê§°Ü
   */
 static uint8_t s_plan_cells(uint8_t row, uint8_t col)
 {
@@ -1317,7 +1317,7 @@ static uint8_t s_plan_cells(uint8_t row, uint8_t col)
 
     s_build_from_cells(n);
     if (s_tn == 0) { g_nav_fail_why = 3; g_nav_state = NAV_FAIL; return 0; }
-    if (s_tn == 1)                       /* å·²ç»åœ¨è¯¥æ ¼ */
+    if (s_tn == 1)                       /* ÒÑ¾­ÔÚ¸Ã¸ñ */
     {
         g_nav_state = NAV_DONE;
         return 1;
@@ -1328,13 +1328,13 @@ static uint8_t s_plan_cells(uint8_t row, uint8_t col)
 
 uint8_t Nav_PlanToCell(uint8_t row, uint8_t col)
 {
-    s_goal_exact = 0;                 /* æŒ‰æ ¼å¿ƒè§„åˆ’ */
+    s_goal_exact = 0;                 /* °´¸ñĞÄ¹æ»® */
     return s_plan_cells(row, col);
 }
 
 /**
-  * @brief  æŸä¸ªåŠŸèƒ½åŒºçš„åœé æ ¼ (ç¦»åŒºåŸŸè´¨å¿ƒæœ€è¿‘çš„å¯è§„åˆ’æ ¼)
-  * @param  kind 2/3/4/5   idx åŒç±»ç¬¬å‡ ä¸ª (2: 0=ä¸‹æ–¹ 1=ä¸Šæ–¹; 3: 0=å·¦ä¾§ 1=åº•éƒ¨)
+  * @brief  Ä³¸ö¹¦ÄÜÇøµÄÍ£¿¿¸ñ (ÀëÇøÓòÖÊĞÄ×î½üµÄ¿É¹æ»®¸ñ)
+  * @param  kind 2/3/4/5   idx Í¬ÀàµÚ¼¸¸ö (2: 0=ÏÂ·½ 1=ÉÏ·½; 3: 0=×ó²à 1=µ×²¿)
   */
 uint8_t Nav_DockCell(uint8_t kind, uint8_t idx, uint8_t *row, uint8_t *col)
 {
@@ -1348,7 +1348,7 @@ uint8_t Nav_DockCell(uint8_t kind, uint8_t idx, uint8_t *row, uint8_t *col)
         for (c = 0; c < MAP_N; c++)
         {
             if (Map_Kind(r, c) != (uint8_t)kind) continue;
-            /* åŒç±»åˆ†åŒº */
+            /* Í¬Àà·ÖÇø */
             if (kind == 2)
             {
                 if (idx == 0 && r < 24) continue;
@@ -1383,9 +1383,9 @@ uint8_t Nav_DockCell(uint8_t kind, uint8_t idx, uint8_t *row, uint8_t *col)
 }
 
 /**
-  * @brief  è§„åˆ’åˆ°ç²¾ç¡®ä¸–ç•Œåæ ‡
-  * @param  x_mm / y_mm  åœ°å›¾æ¯«ç±³åæ ‡, x å‘å³ y å‘ä¸Š, åŸç‚¹ = å·¦ä¸‹è§’
-  * @retval 1 æˆåŠŸ  0 å¤±è´¥
+  * @brief  ¹æ»®µ½¾«È·ÊÀ½ç×ø±ê
+  * @param  x_mm / y_mm  µØÍ¼ºÁÃ××ø±ê, x ÏòÓÒ y ÏòÉÏ, Ô­µã = ×óÏÂ½Ç
+  * @retval 1 ³É¹¦  0 Ê§°Ü
   */
 uint8_t Nav_PlanToMm(float x_mm, float y_mm)
 {
@@ -1399,12 +1399,12 @@ uint8_t Nav_PlanToMm(float x_mm, float y_mm)
     if (y_mm > lim)       y_mm = lim;
 
     s_xy_to_cell(x_mm, y_mm, &r, &c);
-    /* ç²¾ç¡®ç»ˆç‚¹: å…ˆæŠŠç›®æ ‡ mm äº¤ç»™ s_build_from_cells, è®©å®ƒå‚ä¸æ­£äº¤åŒ–.
-       æ—©å…ˆçš„åšæ³•æ˜¯è§„åˆ’å®Œå†æŠŠæœ€åä¸€ä¸ªèˆªç‚¹æ”¹æˆ mm å¹¶è¡¥ä¸€ä¸ª L æ‹è§’,
-       è‹¥ç²¾ç¡®ç‚¹åœ¨æ¥å‘åæ–¹, è¿™ä¸ª L ä¼šé€ å‡º 20mm çš„å€’é€€æ®µ ->
-       è½¦åˆ°ç‚¹åå…ˆåŸåœ°æ‰å¤´ 180 åº¦å†èµ°, çœ‹èµ·æ¥å°±æ˜¯ã€Œä¹±è½¬ã€. */
-    /* å¤±è´¥åŸå› å¿…é¡»åœ¨è§„åˆ’ä¹‹å‰æ¸…: è§„åˆ’è¿‡ç¨‹ä¸­ 5ms ä¸­æ–­å¯èƒ½å·²ç»æŠŠ
-       NAV_FAIL + why ä¸€èµ·ç½®ä¸Šäº†, äº‹åå†æ¸…ä¼šæŠŠåŸå› æ“¦æ‰(è¡¨ç°ä¸º why=0) */
+    /* ¾«È·ÖÕµã: ÏÈ°ÑÄ¿±ê mm ½»¸ø s_build_from_cells, ÈÃËü²ÎÓëÕı½»»¯.
+       ÔçÏÈµÄ×ö·¨ÊÇ¹æ»®ÍêÔÙ°Ñ×îºóÒ»¸öº½µã¸Ä³É mm ²¢²¹Ò»¸ö L ¹Õ½Ç,
+       Èô¾«È·µãÔÚÀ´Ïòºó·½, Õâ¸ö L »áÔì³ö 20mm µÄµ¹ÍË¶Î ->
+       ³µµ½µãºóÏÈÔ­µØµôÍ· 180 ¶ÈÔÙ×ß, ¿´ÆğÀ´¾ÍÊÇ¡¸ÂÒ×ª¡¹. */
+    /* Ê§°ÜÔ­Òò±ØĞëÔÚ¹æ»®Ö®Ç°Çå: ¹æ»®¹ı³ÌÖĞ 5ms ÖĞ¶Ï¿ÉÄÜÒÑ¾­°Ñ
+       NAV_FAIL + why Ò»ÆğÖÃÉÏÁË, ÊÂºóÔÙÇå»á°ÑÔ­Òò²Áµô(±íÏÖÎª why=0) */
     g_nav_fail_why = 0;
 
     s_goal_x = x_mm;
@@ -1429,7 +1429,7 @@ void Nav_PrintInfo(void)
     printf("# pose x=%.1f y=%.1f mm  cell(%d,%d)  yaw=%.2f deg  state=%d  wp=%d/%d\r\n",
            g_pose.x, g_pose.y, r, c, g_pose.yaw * 57.29578f,
            g_nav_state, g_nav_wp_index, g_nav_wp_total);
-    printf("# cross_warn=%d  (çº¯è¿½è¸ªæ¨ªå‘åå·® > %.0fmm æ—¶é™é€Ÿå‘Šè­¦)\r\n",
+    printf("# cross_warn=%d  (´¿×·×ÙºáÏòÆ«²î > %.0fmm Ê±½µËÙ¸æ¾¯)\r\n",
            g_nav_cross_warn, s_cross_warn);
     printf("# yaw_mode=%d  carrot=%.0fmm  (R1 auto mode 3; <<X g k w carrot>>)\r\n",
            g_yaw_mode, s_carrot_mm);
@@ -1437,33 +1437,33 @@ void Nav_PrintInfo(void)
            g_chassis.fb_vx, g_chassis.fb_vy, g_chassis.fb_wz,
            g_chassis.fb_rad[0], g_chassis.fb_rad[1],
            g_chassis.fb_rad[2], g_chassis.fb_rad[3]);
-    printf("# dir = %+.0f / %+.0f / %+.0f / %+.0f   (0=å·¦å‰ 1=å³å‰ 2=å·¦å 3=å³å)\r\n",
+    printf("# dir = %+.0f / %+.0f / %+.0f / %+.0f   (0=×óÇ° 1=ÓÒÇ° 2=×óºó 3=ÓÒºó)\r\n",
            g_chassis.dir[0], g_chassis.dir[1], g_chassis.dir[2], g_chassis.dir[3]);
 }
 
 /*=================================================================
- *  å†…ç½®è·¯çº¿ï¼ˆä¸€é”®è·‘å›¾ï¼‰  <<R 1>> å¼€å§‹   <<R 0>> åœæ­¢
+ *  ÄÚÖÃÂ·Ïß£¨Ò»¼üÅÜÍ¼£©  <<R 1>> ¿ªÊ¼   <<R 0>> Í£Ö¹
  *
- *  è·¯çº¿æ¥æº: å·¥åˆ›åœ°å›¾\è·¯çº¿è§„åˆ’å™¨.html å¯¼å‡ºåäººå·¥ç¡®è®¤
- *    - æ¯ç‚¹æ˜¯ä¸€æ®µç‹¬ç«‹ A* è§„åˆ’çš„ç›®æ ‡
- *    - strafe=1 è¡¨ç¤ºè¯¥æ®µé”å®šè½¦å¤´çº¯å¹³ç§»(æ¨ªç§»), ä¸è½¬å‘
- *    - å·²æ ¡éªŒ: 15 æ®µå…¨éƒ¨å¯è§„åˆ’; è½¬å‘ç‚¹æœ€å°ä½™é‡ 56mm (ä¸å†èµ°ä¸­é—´èµ°å»Šé‡Œæ‰å¤´)
+ *  Â·ÏßÀ´Ô´: ¹¤´´µØÍ¼\Â·Ïß¹æ»®Æ÷.html µ¼³öºóÈË¹¤È·ÈÏ
+ *    - Ã¿µãÊÇÒ»¶Î¶ÀÁ¢ A* ¹æ»®µÄÄ¿±ê
+ *    - strafe=1 ±íÊ¾¸Ã¶ÎËø¶¨³µÍ·´¿Æ½ÒÆ(ºáÒÆ), ²»×ªÏò
+ *    - ÒÑĞ£Ñé: 15 ¶ÎÈ«²¿¿É¹æ»®; ×ªÏòµã×îĞ¡ÓàÁ¿ 56mm (²»ÔÙ×ßÖĞ¼ä×ßÀÈÀïµôÍ·)
  *=================================================================*/
 #define NAV_R2_N   8
 #define NAV_R3_N   8
 
-/* ---- è·¯çº¿ 1: ç›´çº¿æ¨¡å¼(2026-11-29 æ”¹) ----
-       ç”¨æˆ·ç”¨è·¯çº¿ç”Ÿæˆå™¨æ ‡å®šäº† 10 ä¸ªç‚¹, è¦æ±‚"å®Œå…¨æŒ‰æ ‡æ³¨ç‚¹èµ°, å°è·ç¦»æ¨ªç§»ç›´æ¥æ¨ªç§»".
-       å› æ­¤ R1 æ”¹ä¸ºã€ç›´çº¿æ¨¡å¼ã€‘(rt_line=1):
-         - ä¸åš A* ç½‘æ ¼è§„åˆ’, ç›´æ¥æŠŠæ¯ä¸ªæ ‡æ³¨ç‚¹ç”¨ç›´çº¿è¿èµ·æ¥;
-         - ä¸€æ¬¡æ€§æŠŠ 10 ä¸ªç‚¹å…¨éƒ¨è£…è½½è¿›èˆªç‚¹è¡¨, é  carrot æœºåˆ¶"è¶Šè¿‡å³æ¨è¿›",
-           ä¸­é€”ä¸åœè½¦ -> è½¬å¼¯è¿ç»­ã€ä¸ä¼šæ¯æ®µåœ 300ms;
-         - ä¸å†ç”± A* äº§ç”Ÿ L å½¢ç»•è¡Œ, ä¹Ÿå°±æ²¡æœ‰"è½¬ä¸¤ä¸ª 90 åº¦å¼¯"çš„é—®é¢˜.
-       èµ·ç‚¹ä½å§¿ç”± <<q 2275 125 90>> ç»™å®š, [[è¿™é‡Œåªåˆ—ç›®æ ‡ç‚¹]]:
+/* ---- Â·Ïß 1: Ö±ÏßÄ£Ê½(2026-11-29 ¸Ä) ----
+       ÓÃ»§ÓÃÂ·ÏßÉú³ÉÆ÷±ê¶¨ÁË 10 ¸öµã, ÒªÇó"ÍêÈ«°´±ê×¢µã×ß, Ğ¡¾àÀëºáÒÆÖ±½ÓºáÒÆ".
+       Òò´Ë R1 ¸ÄÎª¡¾Ö±ÏßÄ£Ê½¡¿(rt_line=1):
+         - ²»×ö A* Íø¸ñ¹æ»®, Ö±½Ó°ÑÃ¿¸ö±ê×¢µãÓÃÖ±ÏßÁ¬ÆğÀ´;
+         - Ò»´ÎĞÔ°Ñ 10 ¸öµãÈ«²¿×°ÔØ½øº½µã±í, ¿¿ carrot »úÖÆ"Ô½¹ı¼´ÍÆ½ø",
+           ÖĞÍ¾²»Í£³µ -> ×ªÍäÁ¬Ğø¡¢²»»áÃ¿¶ÎÍ£ 300ms;
+         - ²»ÔÙÓÉ A* ²úÉú L ĞÎÈÆĞĞ, Ò²¾ÍÃ»ÓĞ"×ªÁ½¸ö 90 ¶ÈÍä"µÄÎÊÌâ.
+       ÆğµãÎ»×ËÓÉ <<q 2275 125 90>> ¸ø¶¨, [[ÕâÀïÖ»ÁĞÄ¿±êµã]]:
          (2075,1225) -> (1175,2075) -> (1175,425) -> (375,1175)
          -> (1175,2075) -> (1175,425) -> (375,1175)
          -> (375,325) -> (2075,325) -> (2275,125)
-       æ³¨æ„ 3/6 ä¸ 4/7 æ˜¯é‡å¤ç‚¹: è¿™æ˜¯åˆ»æ„çš„æŠ˜è¿”è·¯çº¿, ä¸æ˜¯ç¬”è¯¯ã€‚ */
+       ×¢Òâ 3/6 Óë 4/7 ÊÇÖØ¸´µã: ÕâÊÇ¿ÌÒâµÄÕÛ·µÂ·Ïß, ²»ÊÇ±ÊÎó¡£ */
 static const float s_r1_x[NAV_R1_N] =
 {
   2250,   2075,   2075,   2075,   1200,   1200,    350,    350,    350,   1200,   1200,    350,    350,    350,   1200,   2075,   2250
@@ -1476,14 +1476,14 @@ static const uint8_t s_r1_s[NAV_R1_N] =
 {
   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0
 };
-/* åˆ°ç‚¹æœå‘ (åº¦, 0=å³ 90=ä¸Š -90=ä¸‹ 180=å·¦; 999 = ä¸æŒ‡å®š, è½¦å¤´è·Ÿéšæ®µæ–¹å‘)
-   æœ€åä¸€ç‚¹æŒ‡å®š 90 åº¦: è·‘å®Œè½¦å¤´æœä¸Š, ä¸å‡ºå‘ç‚¹ä¸€è‡´, å¯ä»¥ç›´æ¥æ¥ç€è·‘ä¸‹ä¸€è½®ã€‚ */
+/* µ½µã³¯Ïò (¶È, 0=ÓÒ 90=ÉÏ -90=ÏÂ 180=×ó; 999 = ²»Ö¸¶¨, ³µÍ·¸úËæ¶Î·½Ïò)
+   ×îºóÒ»µãÖ¸¶¨ 90 ¶È: ÅÜÍê³µÍ·³¯ÉÏ, Óë³ö·¢µãÒ»ÖÂ, ¿ÉÒÔÖ±½Ó½Ó×ÅÅÜÏÂÒ»ÂÖ¡£ */
 static const int16_t s_r1_f[NAV_R1_N] =
 {
   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,    90
 };
 
-/* G65: 1 = ä»»åŠ¡ç‚¹(åœè½¦æ‰§è¡Œ)ï¼Œ0 = é€”ç»ç‚¹(ä¸åœè½¦) */
+/* G65: 1 = ÈÎÎñµã(Í£³µÖ´ĞĞ)£¬0 = Í¾¾­µã(²»Í£³µ) */
 static const uint8_t s_r1_task[NAV_R1_N] =
 {
   1,   0,   1,   0,   1,   1,   0,   1,   0,   1,   1,   0,   1,   0,   1,   0,   1
@@ -1491,12 +1491,12 @@ static const uint8_t s_r1_task[NAV_R1_N] =
 
 
 
-/* ---- è·¯çº¿ 2: 2026-11-22 ç”¨æˆ·æ ‡å®š
-       æ‰«ç  -> [å¤¹å– -> åˆåŠ å·¥ -> æš‚å­˜] x2 -> å›å¯åœ
-       èµ·ç‚¹: <<q 2250 136 90>>    æœ«ç‚¹ (2250,136) ä¸¥æ ¼é—­ç¯
-       å·¥å…·é€æ®µæ ¸è¿‡: 14458mm / 18 èˆªç‚¹ / 12 æ¬¡è½¬å‘ / å¯è§„åˆ’
-       å¤‡æ³¨: y=136 å¤„è½¦æ¨ªè¿‡æ¥(æœå·¦å³)æ—¶å³ä¾§é¢ä¼šè¶Šè¿‡åœºåœ°çº¿ 9mm,
-             è‹¥åœºåœ°å¤–æ²¿æ²¡æœ‰æŠ¤æ /æ¡Œé¢ä½™é‡è¶³å¤Ÿ, ä¸å½±å“è¡Œé©¶ã€‚ ---- */
+/* ---- Â·Ïß 2: 2026-11-22 ÓÃ»§±ê¶¨
+       É¨Âë -> [¼ĞÈ¡ -> ³õ¼Ó¹¤ -> Ôİ´æ] x2 -> »ØÆôÍ£
+       Æğµã: <<q 2250 136 90>>    Ä©µã (2250,136) ÑÏ¸ñ±Õ»·
+       ¹¤¾ßÖğ¶ÎºË¹ı: 14458mm / 18 º½µã / 12 ´Î×ªÏò / ¿É¹æ»®
+       ±¸×¢: y=136 ´¦³µºá¹ıÀ´(³¯×óÓÒ)Ê±ÓÒ²àÃæ»áÔ½¹ı³¡µØÏß 9mm,
+             Èô³¡µØÍâÑØÃ»ÓĞ»¤À¸/×ÀÃæÓàÁ¿×ã¹», ²»Ó°ÏìĞĞÊ»¡£ ---- */
 static const float   s_r2_x[NAV_R2_N] =
 {
      2055,  1195,  1195,   405,  1195,  1195,   405,  2251
@@ -1510,11 +1510,11 @@ static const int16_t s_r2_f[NAV_R2_N] =
       999,   999,   999,   999,   999,   999,   999,   999
 };
 
-/* ---- ç¼–è¯‘æœŸé•¿åº¦æ£€æŸ¥ ----
-   æ•°ç»„åˆå§‹åŒ–é¡¹å°‘äº NAV_R?_N æ—¶ C ä¼šç”¨ 0 è¡¥é½ï¼Œé‚£ä¸ªç‚¹æ˜¯ (0,0) ä¼šè·‘åˆ°åœ°å›¾è§’è½ï¼Œ
-   è€Œä¸”ç¼–è¯‘ä¸æŠ¥é”™ã€‚è¿™é‡Œç”¨ä¸€ä¸ªè´Ÿæ•°ç»„é•¿åº¦çš„ typedef æŠŠè¿™ç§æƒ…å†µå˜æˆç¼–è¯‘é”™è¯¯ã€‚ */
-/* ---- è·¯çº¿ 3: 2026-11-30 ç”¨æˆ·æ‰‹ç»˜ (<<p>> åºåˆ—), line æ¨¡å¼åœ†å¼§ ----
-   èµ·ç‚¹ <<q 2249 138 90>>, æœ«ç‚¹å›åˆ°èµ·ç‚¹, ä¸æŒ‡å®šæœ«ç‚¹æœå‘ (<<f 999>>). */
+/* ---- ±àÒëÆÚ³¤¶È¼ì²é ----
+   Êı×é³õÊ¼»¯ÏîÉÙÓÚ NAV_R?_N Ê± C »áÓÃ 0 ²¹Æë£¬ÄÇ¸öµãÊÇ (0,0) »áÅÜµ½µØÍ¼½ÇÂä£¬
+   ¶øÇÒ±àÒë²»±¨´í¡£ÕâÀïÓÃÒ»¸ö¸ºÊı×é³¤¶ÈµÄ typedef °ÑÕâÖÖÇé¿ö±ä³É±àÒë´íÎó¡£ */
+/* ---- Â·Ïß 3: 2026-11-30 ÓÃ»§ÊÖ»æ (<<p>> ĞòÁĞ), line Ä£Ê½Ô²»¡ ----
+   Æğµã <<q 2249 138 90>>, Ä©µã»Øµ½Æğµã, ²»Ö¸¶¨Ä©µã³¯Ïò (<<f 999>>). */
 static const float   s_r3_x[NAV_R3_N] =
 {
      2085,  1185,  1195,   385,  1185,  1195,   385,  2249
@@ -1539,39 +1539,39 @@ typedef char s_r2_len_chk2[(sizeof(s_r2_y)/sizeof(s_r2_y[0])) == NAV_R2_N ? 1 : 
 typedef char s_r3_len_chk[(sizeof(s_r3_x)/sizeof(s_r3_x[0])) == NAV_R3_N ? 1 : -1];
 typedef char s_r3_len_chk2[(sizeof(s_r3_y)/sizeof(s_r3_y[0])) == NAV_R3_N ? 1 : -1];
 
-/* ---- å½“å‰ç»‘å®šçš„è·¯çº¿ ---- */
+/* ---- µ±Ç°°ó¶¨µÄÂ·Ïß ---- */
 static const float   *rt_x;
 static const float   *rt_y;
 static const uint8_t *rt_s;
 static const int16_t *rt_f;
 static uint8_t rt_n  = 0;
 static uint8_t rt_id = 0;
-static const uint8_t *rt_task = 0;   /* å½“å‰è·¯çº¿çš„ä»»åŠ¡ç‚¹è¡¨; 0 = æ¯ä¸ªç‚¹éƒ½åœè½¦ */
+static const uint8_t *rt_task = 0;   /* µ±Ç°Â·ÏßµÄÈÎÎñµã±í; 0 = Ã¿¸öµã¶¼Í£³µ */
 
 /*-----------------------------------------------------------------*
- *  2026-11-30: å‚è€ƒè·¯å¾„å¼•å¯¼ + L å½¢å½’å¹¶ + ä»»åŠ¡ç‚¹éšè¡Œ
+ *  2026-11-30: ²Î¿¼Â·¾¶Òıµ¼ + L ĞÎ¹é²¢ + ÈÎÎñµãËæĞĞ
  *
- *  1) AStar_SetGuide(äººç”»çš„æ•´æ¡èˆªçº¿) -> A* å°±ç®—è¦ç»•è¡Œä¹Ÿè´´ç€äººç”»çš„çº¿;
- *  2) A* å‡ºæ¥çš„æ ¼åºåˆ—æŒ‰"èƒ½ä¸èƒ½ä¸€è·³(åŒè½´/Lå½¢/æ–œçº¿)åˆ°æ›´è¿œçš„æ ¼"å½’å¹¶,
- *     ä¸å†ä¿ç•™ 25mm ä¸€æŠ˜çš„æ¥¼æ¢¯ã€‚æ¥¼æ¢¯çš„åæœ: è½¦å¤´æ¯ 25~50mm è¢«è¦æ±‚æ‘† 90 åº¦,
- *     éº¦è½®åŸåœ°æ‘©æ“¦å¤§, èµ°èµ·æ¥å°±æ˜¯ç”»é¾™(å®æµ‹ R1 èµ·ç‚¹ 9 ä¸ªç¢æ®µ)ã€‚
- *  3) ä»»åŠ¡ç‚¹(rt_task)è·Ÿç€èˆªç‚¹èµ°, ä¸å†ç”¨åæ ‡ +-10mm åŒ¹é…:
- *     - ç²¾ç¡®ç»ˆç‚¹è¢«æ‹’æ—¶èˆªç‚¹ä¼šè½åœ¨æ ¼å¿ƒ, å·® 12mm å°±åŒ¹é…ä¸ä¸Šäº†;
- *     - æŠ˜çº¿å½’å¹¶ä¼šæŠŠ (2075,400)->(2075,1225)->(2075,2050) ä¸­é—´çš„æ‰«ç ç‚¹åˆ æ‰ã€‚
- *     è¿™ä¸¤æ¡éƒ½ä¼šè®©è½¦"è·‘è¿‡ä»»åŠ¡ç‚¹ä¸åœè½¦"ã€‚
+ *  1) AStar_SetGuide(ÈË»­µÄÕûÌõº½Ïß) -> A* ¾ÍËãÒªÈÆĞĞÒ²Ìù×ÅÈË»­µÄÏß;
+ *  2) A* ³öÀ´µÄ¸ñĞòÁĞ°´"ÄÜ²»ÄÜÒ»Ìø(Í¬Öá/LĞÎ/Ğ±Ïß)µ½¸üÔ¶µÄ¸ñ"¹é²¢,
+ *     ²»ÔÙ±£Áô 25mm Ò»ÕÛµÄÂ¥Ìİ¡£Â¥ÌİµÄºó¹û: ³µÍ·Ã¿ 25~50mm ±»ÒªÇó°Ú 90 ¶È,
+ *     ÂóÂÖÔ­µØÄ¦²Á´ó, ×ßÆğÀ´¾ÍÊÇ»­Áú(Êµ²â R1 Æğµã 9 ¸öËé¶Î)¡£
+ *  3) ÈÎÎñµã(rt_task)¸ú×Åº½µã×ß, ²»ÔÙÓÃ×ø±ê +-10mm Æ¥Åä:
+ *     - ¾«È·ÖÕµã±»¾ÜÊ±º½µã»áÂäÔÚ¸ñĞÄ, ²î 12mm ¾ÍÆ¥Åä²»ÉÏÁË;
+ *     - ÕÛÏß¹é²¢»á°Ñ (2075,400)->(2075,1225)->(2075,2050) ÖĞ¼äµÄÉ¨ÂëµãÉ¾µô¡£
+ *     ÕâÁ½Ìõ¶¼»áÈÃ³µ"ÅÜ¹ıÈÎÎñµã²»Í£³µ"¡£
  *-----------------------------------------------------------------*/
 
-/* ä¸¤ç‚¹ä¹‹é—´èƒ½ä¸èƒ½ä¸€è·³åˆ°ä½:
-   1) åŒè½´ç›´è¿(æœ€ä¼˜å…ˆ: è½¦å¤´ä¸ç”¨è½¬)
-   2) L å½¢(ä¸¤æ®µéƒ½å®‰å…¨); ä¸¤ä¸ªæ‹è§’éƒ½è¡Œæ—¶é€‰ç¦»å‚è€ƒçº¿æ›´è¿‘çš„é‚£ä¸ª
-   3) allow_diag æ—¶å†è¯•æ–œçº¿ç›´è¿(å¯åœåŒºè§’è½é‚£ç§å£è¢‹åœ°å½¢åªèƒ½æ–œç€å‡ºæ¥)
-   æˆåŠŸæ—¶æŠŠæ‹è§’å†™å› *cx, *cy(ä¸éœ€è¦æ‹è§’æ—¶å°±æ˜¯ç»ˆç‚¹), è¿”å› 1 */
+/* Á½µãÖ®¼äÄÜ²»ÄÜÒ»Ìøµ½Î»:
+   1) Í¬ÖáÖ±Á¬(×îÓÅÏÈ: ³µÍ·²»ÓÃ×ª)
+   2) L ĞÎ(Á½¶Î¶¼°²È«); Á½¸ö¹Õ½Ç¶¼ĞĞÊ±Ñ¡Àë²Î¿¼Ïß¸ü½üµÄÄÇ¸ö
+   3) allow_diag Ê±ÔÙÊÔĞ±ÏßÖ±Á¬(ÆôÍ£Çø½ÇÂäÄÇÖÖ¿Ú´üµØĞÎÖ»ÄÜĞ±×Å³öÀ´)
+   ³É¹¦Ê±°Ñ¹Õ½ÇĞ´»Ø *cx, *cy(²»ĞèÒª¹Õ½ÇÊ±¾ÍÊÇÖÕµã), ·µ»Ø 1 */
 static uint8_t s_jump(float x0, float y0, float x1, float y1,
                       float *cx, float *cy, uint8_t allow_diag)
 {
     *cx = x1;
     *cy = y1;
-    if (s_los_axis(x0, y0, x1, y1)) return 1;                 /* 1) åŒè½´ */
+    if (s_los_axis(x0, y0, x1, y1)) return 1;                 /* 1) Í¬Öá */
 
     {
         uint8_t ok1 = (uint8_t)(s_los_axis(x0, y0, x1, y0) &&
@@ -1585,7 +1585,7 @@ static uint8_t s_jump(float x0, float y0, float x1, float y1,
             s_xy_to_cell(x1, y0, &ra, &ca);
             s_xy_to_cell(x0, y1, &rb, &cb);
             if (AStar_GuideDistMm(rb, cb) + 1.0f < AStar_GuideDistMm(ra, ca))
-                ok1 = 0;                                          /* å¦ä¸€ä¸ªæ‹è§’æ›´è´´å‚è€ƒçº¿ */
+                ok1 = 0;                                          /* ÁíÒ»¸ö¹Õ½Ç¸üÌù²Î¿¼Ïß */
             else
                 ok2 = 0;
         }
@@ -1593,12 +1593,12 @@ static uint8_t s_jump(float x0, float y0, float x1, float y1,
         if (ok2) { *cx = x0;  *cy = y1;  return 1; }
     }
 
-    if (allow_diag && s_los(x0, y0, x1, y1)) return 1;        /* 3) æ–œçº¿å…œåº• */
+    if (allow_diag && s_los(x0, y0, x1, y1)) return 1;        /* 3) Ğ±Ïß¶µµ× */
     return 0;
 }
 
-/* åˆå¹¶å…±çº¿èˆªç‚¹, ä½†ä»»åŠ¡ç‚¹ä¸€ä¸ªéƒ½ä¸è®¸ä¸¢
-   (åŸ s_merge_collinear ä¼šæŠŠå…±çº¿ä¸­é—´ç‚¹ç›´æ¥åˆ æ‰, æ‰«ç ç‚¹/æš‚å­˜ç‚¹å°±æ˜¯è¿™æ ·ä¸¢çš„) */
+/* ºÏ²¢¹²Ïßº½µã, µ«ÈÎÎñµãÒ»¸ö¶¼²»Ğí¶ª
+   (Ô­ s_merge_collinear »á°Ñ¹²ÏßÖĞ¼äµãÖ±½ÓÉ¾µô, É¨Âëµã/Ôİ´æµã¾ÍÊÇÕâÑù¶ªµÄ) */
 static void s_merge_collinear_t(void)
 {
     uint8_t i, m = 0;
@@ -1634,9 +1634,9 @@ static void s_merge_collinear_t(void)
     s_tn = m;
 }
 
-/* æŠ˜å  <=40mm çš„ç¢æ®µ: åˆ æ‰ i ä¹‹åå¦‚æœ i-1 -> i+1 çš„ç›´çº¿ä»ç„¶å®‰å…¨å°±åˆ ã€‚
-   å…¸å‹æ¥æºæ˜¯å¯åœåŒºå£è¢‹é‡Œ A* ç•™ä¸‹çš„ 12/17mm æŠ˜è§’: ä¸ºä¸€ä¸ª 17mm çš„æ®µè®©è½¦å¤´æ‘† 40 åº¦,
-   éº¦è½®æ ¹æœ¬æ¥ä¸åŠ, ç»“æœå°±æ˜¯å‡ºå¯åœåŒºæ—¶ç”»ä¸€ä¸ª Sã€‚ */
+/* ÕÛµş <=40mm µÄËé¶Î: É¾µô i Ö®ºóÈç¹û i-1 -> i+1 µÄÖ±ÏßÈÔÈ»°²È«¾ÍÉ¾¡£
+   µäĞÍÀ´Ô´ÊÇÆôÍ£Çø¿Ú´üÀï A* ÁôÏÂµÄ 12/17mm ÕÛ½Ç: ÎªÒ»¸ö 17mm µÄ¶ÎÈÃ³µÍ·°Ú 40 ¶È,
+   ÂóÂÖ¸ù±¾À´²»¼°, ½á¹û¾ÍÊÇ³öÆôÍ£ÇøÊ±»­Ò»¸ö S¡£ */
 static void s_fold_stub(void)
 {
     uint8_t i = 1;
@@ -1675,7 +1675,7 @@ static void s_line_route_load(void)
     s_tn = 0;
     s_tx[0] = cx;  s_ty[0] = cy;  s_ttask[0] = 0;  s_tn = 1;
 
-    /* --- æ•´æ¡äººç”»èˆªçº¿ -> å‚è€ƒè·¯å¾„(åªæœ‰ A* ç»•è¡Œæ—¶æ‰ä¼šç”¨åˆ°å®ƒ) --- */
+    /* --- ÕûÌõÈË»­º½Ïß -> ²Î¿¼Â·¾¶(Ö»ÓĞ A* ÈÆĞĞÊ±²Å»áÓÃµ½Ëü) --- */
     {
         uint8_t gn = 0;
 
@@ -1714,14 +1714,14 @@ static void s_line_route_load(void)
             break;
         }
 
-        /* ç›®æ ‡å°±åœ¨è„šä¸‹(ç¬¬ä¸€ä¸ªç‚¹é€šå¸¸å°±æ˜¯): ä¸æ–°å¢èˆªç‚¹ */
+        /* Ä¿±ê¾ÍÔÚ½ÅÏÂ(µÚÒ»¸öµãÍ¨³£¾ÍÊÇ): ²»ĞÂÔöº½µã */
         if (fabsf(tx - cx) < 1.0f && fabsf(ty - cy) < 1.0f)
         {
             cx = tx;  cy = ty;
             continue;
         }
 
-        /* 1) åŒè½´ / L å½¢ç›´è¿ */
+        /* 1) Í¬Öá / L ĞÎÖ±Á¬ */
         {
             float jx, jy;
             if (s_jump(cx, cy, tx, ty, &jx, &jy, 0))
@@ -1736,7 +1736,7 @@ static void s_line_route_load(void)
             }
         }
 
-        /* 2) ä¸é€š -> 4 é‚»åŸŸ A* ç»•è¡Œ, å†æŠŠæ¥¼æ¢¯å½’å¹¶æˆå°‘é‡ L */
+        /* 2) ²»Í¨ -> 4 ÁÚÓò A* ÈÆĞĞ, ÔÙ°ÑÂ¥Ìİ¹é²¢³ÉÉÙÁ¿ L */
         if (!appended)
         {
             int sr, sc, gr, gc, n, j, m, k;
@@ -1759,7 +1759,7 @@ static void s_line_route_load(void)
                         s_px[j] = (int16_t)px;
                         s_py[j] = (int16_t)py;
                     }
-                    s_px[0] = (int16_t)cx;      /* æ®µé¦–ç”¨çœŸå®ä½å§¿, ä¸ç”¨æ ¼å¿ƒ */
+                    s_px[0] = (int16_t)cx;      /* ¶ÎÊ×ÓÃÕæÊµÎ»×Ë, ²»ÓÃ¸ñĞÄ */
                     s_py[0] = (int16_t)cy;
 
                     k = 0;
@@ -1770,7 +1770,7 @@ static void s_line_route_load(void)
                         float jx = (float)s_px[k + 1];
                         float jy = (float)s_py[k + 1];
 
-                        /* çª„èµ°å»Šå…¥å£å¿…é¡»ç•™ä¸€ä¸ªèˆªç‚¹, å¦åˆ™ä¼šå¸¦ç€æ¨ªå‘è¯¯å·®åˆ‡å†…è§’ */
+                        /* Õ­×ßÀÈÈë¿Ú±ØĞëÁôÒ»¸öº½µã, ·ñÔò»á´ø×ÅºáÏòÎó²îÇĞÄÚ½Ç */
                         for (j = k + 1; j < n - 1; j++)
                         {
                             if (Map_Narrow(s_cells[2 * j], s_cells[2 * j + 1]))
@@ -1779,7 +1779,7 @@ static void s_line_route_load(void)
                                 break;
                             }
                         }
-                        /* ä»æœ€è¿œç‚¹å¾€å›é€€, æ‰¾ç¬¬ä¸€ä¸ª"èƒ½ä¸€è·³è¿‡å»"çš„æ ¼ */
+                        /* ´Ó×îÔ¶µãÍù»ØÍË, ÕÒµÚÒ»¸ö"ÄÜÒ»Ìø¹ıÈ¥"µÄ¸ñ */
                         for (m = reached; m > k + 1; m--)
                         {
                             if (s_jump((float)s_px[k], (float)s_py[k],
@@ -1796,7 +1796,7 @@ static void s_line_route_load(void)
                             jx = (float)s_px[m];
                             jy = (float)s_py[m];
                         }
-                        /* éœ€è¦æ‹è§’æ—¶å…ˆè½æ‹è§’ç‚¹(ä¸æ˜¯ä»»åŠ¡ç‚¹) */
+                        /* ĞèÒª¹Õ½ÇÊ±ÏÈÂä¹Õ½Çµã(²»ÊÇÈÎÎñµã) */
                         if ((fabsf(jx - (float)s_px[m]) > 0.5f ||
                              fabsf(jy - (float)s_py[m]) > 0.5f) &&
                             s_tn < NAV_WP_MAX)
@@ -1811,14 +1811,14 @@ static void s_line_route_load(void)
                         k = m;
                     }
 
-                    /* ç»ˆç‚¹ä¸€å¾‹ç”¨ç²¾ç¡® mm: (tx,ty) è½åœ¨åŒä¸€æ ¼é‡Œ, æ”¹åæ ‡ä¸ä¼šè·‘å‡ºå¯èµ°æ ¼ã€‚
-                       è¿™ä¸€æ­¥å¾ˆå…³é”®: ä¸æ”¹çš„è¯æ¯ä¸ªåœé ç‚¹éƒ½åœåœ¨æ ¼å¿ƒ(å’Œå›¾ä¸Šå·® 12.5mm),
-                       ä¸‹ä¸€æ®µå¼€å¤´è¿˜å¾—å†æ¨ªç§» 12.5mm å»å¯¹çº¿ -> åˆå˜æˆä¸€ä¸ªç¢æ®µã€‚ */
+                    /* ÖÕµãÒ»ÂÉÓÃ¾«È· mm: (tx,ty) ÂäÔÚÍ¬Ò»¸ñÀï, ¸Ä×ø±ê²»»áÅÜ³ö¿É×ß¸ñ¡£
+                       ÕâÒ»²½ºÜ¹Ø¼ü: ²»¸ÄµÄ»°Ã¿¸öÍ£¿¿µã¶¼Í£ÔÚ¸ñĞÄ(ºÍÍ¼ÉÏ²î 12.5mm),
+                       ÏÂÒ»¶Î¿ªÍ·»¹µÃÔÙºáÒÆ 12.5mm È¥¶ÔÏß -> ÓÖ±ä³ÉÒ»¸öËé¶Î¡£ */
                     if (s_tn > 1)
                     {
                         s_tx[s_tn - 1] = tx;
                         s_ty[s_tn - 1] = ty;
-                        s_ttask[s_tn - 1] = task;   /* åœé ç‚¹: åæ ‡æ€ä¹ˆè°ƒæ•´éƒ½è¿˜æ˜¯ä»»åŠ¡ç‚¹ */
+                        s_ttask[s_tn - 1] = task;   /* Í£¿¿µã: ×ø±êÔõÃ´µ÷Õû¶¼»¹ÊÇÈÎÎñµã */
                     }
                     appended = 1;
                 }
@@ -1836,17 +1836,17 @@ static void s_line_route_load(void)
                    rt_id, i + 1, tx, ty);
         }
 
-        /* ä¸‹ä¸€æ®µä»"å®é™…è½ä¸‹æ¥çš„æœ€åä¸€ä¸ªèˆªç‚¹"å‡ºå‘ */
+        /* ÏÂÒ»¶Î´Ó"Êµ¼ÊÂäÏÂÀ´µÄ×îºóÒ»¸öº½µã"³ö·¢ */
         cx = s_tx[s_tn - 1];
         cy = s_ty[s_tn - 1];
     }
 
-    AStar_ClearGuide();          /* è§„åˆ’å®Œå°±æ’¤æ‰, å…å¾—å½±å“ <<p>> å•ç‚¹å¯¼èˆª */
+    AStar_ClearGuide();          /* ¹æ»®Íê¾Í³·µô, ÃâµÃÓ°Ïì <<p>> µ¥µãµ¼º½ */
 
-    s_merge_collinear_t();       /* åˆå¹¶å…±çº¿(ä»»åŠ¡ç‚¹é™¤å¤–) */
-    s_fold_stub();               /* æŠ˜å  <=40mm çš„ç¢æ®µ(ä»»åŠ¡ç‚¹é™¤å¤–) */
-    s_fold_short();              /* å»æ‰ <30mm çš„å…±çº¿ç¢è…¿(ä»»åŠ¡ç‚¹é™¤å¤–) */
-    s_task_valid = 1;            /* è¿™å¼ ä»»åŠ¡è¡¨äº¤ç»™ s_commit */
+    s_merge_collinear_t();       /* ºÏ²¢¹²Ïß(ÈÎÎñµã³ıÍâ) */
+    s_fold_stub();               /* ÕÛµş <=40mm µÄËé¶Î(ÈÎÎñµã³ıÍâ) */
+    s_fold_short();              /* È¥µô <30mm µÄ¹²ÏßËéÍÈ(ÈÎÎñµã³ıÍâ) */
+    s_task_valid = 1;            /* ÕâÕÅÈÎÎñ±í½»¸ø s_commit */
 
     printf("# route%d planned: %d targets -> %d waypoints, %d A* detour(s), worst deviation from reference %.0fmm\r\n",
            rt_id, rt_n, s_tn, astar_legs, dev_max);
@@ -1868,7 +1868,7 @@ static void s_route_bind(uint8_t id)
         rt_x = s_r1_x;  rt_y = s_r1_y;  rt_s = s_r1_s;  rt_f = s_r1_f;
         rt_n = NAV_R1_N;
         rt_task = s_r1_task;
-        rt_line = 1;                 /* è·¯çº¿ 1 = ç›´çº¿æ¨¡å¼, ä¸èµ° A* */
+        rt_line = 1;                 /* Â·Ïß 1 = Ö±ÏßÄ£Ê½, ²»×ß A* */
     }
     else if (id == 3)
     {
@@ -1887,7 +1887,7 @@ static void s_route_bind(uint8_t id)
     rt_id = id;
 }
 
-/* æŒ‰è¡¨è®¾ç½®è¯¥ç‚¹çš„åˆ°ç‚¹æœå‘; æ²¡æœ‰è¡¨æˆ– 999 å°±å–æ¶ˆ */
+/* °´±íÉèÖÃ¸ÃµãµÄµ½µã³¯Ïò; Ã»ÓĞ±í»ò 999 ¾ÍÈ¡Ïû */
 static void s_route_dock_yaw(uint8_t i)
 {
     if (rt_f && rt_f[i] != 999) Nav_SetDockYaw((float)rt_f[i]);
@@ -1913,12 +1913,12 @@ void Nav_RouteStart(uint8_t which)
         return;
     }
 
-    /* IMU å¤±æ•ˆæ—¶ç›´æ¥æ‹’ç»: yaw ä¸å¯ä¿¡, å¼ºè¡Œè·‘åªä¼šä¹±è½¬ */
+    /* IMU Ê§Ğ§Ê±Ö±½Ó¾Ü¾ø: yaw ²»¿ÉĞÅ, Ç¿ĞĞÅÜÖ»»áÂÒ×ª */
     if (g_imu_dead)
     {
         s_route_on = 0;
         g_force_strafe = 0;
-        printf("# route refused: IMU DEAD (FDCAN3 æ— è§’é€Ÿåº¦å¸§); å›ºä»¶æ¯2sè‡ªåŠ¨è½¯å¤ä½, å¯å‘ <<I>> å¼ºåˆ¶æ¢å¤\r\n");
+        printf("# route refused: IMU DEAD (FDCAN3 ÎŞ½ÇËÙ¶ÈÖ¡); ¹Ì¼şÃ¿2s×Ô¶¯Èí¸´Î», ¿É·¢ <<I>> Ç¿ÖÆ»Ö¸´\r\n");
         return;
     }
 
@@ -1977,7 +1977,7 @@ void Nav_RouteStart(uint8_t which)
 
 void Nav_RoutePoll(void)
 {
-    s_leg_report();          /* 2026-11-30: æ¯æ®µè·‘å®Œæ‰“ä¸€è¡Œèˆªå‘/æ¨ªå‘ç»Ÿè®¡ */
+    s_leg_report();          /* 2026-11-30: Ã¿¶ÎÅÜÍê´òÒ»ĞĞº½Ïò/ºáÏòÍ³¼Æ */
     if (!s_route_on) return;
 
     if (g_nav_state == NAV_FAIL)
@@ -1996,8 +1996,8 @@ void Nav_RoutePoll(void)
                    g_nav_dbg_t, g_nav_dbg_fd, g_nav_dbg_cross, s_cross_gate);
         return;
     }
-    /* ç›´çº¿æ¨¡å¼: å…¨éƒ¨èˆªç‚¹å·²åœ¨ s_wpx é‡Œè¿ç»­æ¨è¿›, è¿™é‡Œåªç­‰æ•´æ¡è·¯çº¿è·‘å®Œ,
-       ä¸èƒ½å†é€æ®µ Nav_PlanToMm(é‚£ä¼šé€€åŒ–æˆæ¯æ®µåœ 300ms + é‡æ–° A*)ã€‚ */
+    /* Ö±ÏßÄ£Ê½: È«²¿º½µãÒÑÔÚ s_wpx ÀïÁ¬ĞøÍÆ½ø, ÕâÀïÖ»µÈÕûÌõÂ·ÏßÅÜÍê,
+       ²»ÄÜÔÙÖğ¶Î Nav_PlanToMm(ÄÇ»áÍË»¯³ÉÃ¿¶ÎÍ£ 300ms + ÖØĞÂ A*)¡£ */
     if (rt_line)
     {
         if (g_nav_state != NAV_DONE) return;
@@ -2018,7 +2018,7 @@ void Nav_RoutePoll(void)
         return;
     }
 
-    /* ---- åœç¨³å†èµ° ---- */
+    /* ---- Í£ÎÈÔÙ×ß ---- */
     if (fabsf(g_chassis.fb_vx) > NAV_ROUTE_SETTLE_V ||
         fabsf(g_chassis.fb_vy) > NAV_ROUTE_SETTLE_V ||
         fabsf(g_chassis.fb_wz) > NAV_ROUTE_SETTLE_W)
@@ -2045,7 +2045,7 @@ void Nav_RoutePoll(void)
 
     g_force_strafe = rt_s ? rt_s[s_route_i] : 0;
     s_route_dock_yaw(s_route_i);
-    /* ç‚¹ä½åˆ°è¾¾æ—¶çš„é‡Œç¨‹è®¡ä½å§¿: å’Œå·å°ºå®æµ‹é€ç‚¹å¯¹ç…§, æ‰èƒ½åˆ†æ¸…æ˜¯"é‡Œç¨‹è®¡æ¼‚"è¿˜æ˜¯"æ²¡èµ°åˆ°" */
+    /* µãÎ»µ½´ïÊ±µÄÀï³Ì¼ÆÎ»×Ë: ºÍ¾í³ßÊµ²âÖğµã¶ÔÕÕ, ²ÅÄÜ·ÖÇåÊÇ"Àï³Ì¼ÆÆ¯"»¹ÊÇ"Ã»×ßµ½" */
     printf("# wp%d reached  odom=(%.0f,%.0f) yaw=%.1f  ->  next target (%.0f,%.0f)\r\n",
            s_route_i, g_pose.x, g_pose.y, g_pose.yaw * 57.29578f,
            rt_x[s_route_i], rt_y[s_route_i]);
@@ -2063,7 +2063,7 @@ void Nav_RoutePoll(void)
     }
 }
 
-/* ä¾›é¥æµ‹ä½¿ç”¨: å½“å‰æ®µçš„ç›®æ ‡èˆªå‘ (rad) */
+/* ¹©Ò£²âÊ¹ÓÃ: µ±Ç°¶ÎµÄÄ¿±êº½Ïò (rad) */
 float Nav_GetYawTarget(void) { return s_yaw_dbg; }
 
 void  Nav_SetTurnWz(float wz)
@@ -2080,7 +2080,7 @@ float Nav_GetADec(void) { return g_nav_a_dec; }
 
 void Nav_SetSettleMs(uint16_t ms)
 {
-    if (ms <= 800u) g_nav_settle_ms = ms;   /* è¶…è¿‡ 800ms ä¸æ¥å—, é˜²æ­¢æŠŠè·¯çº¿æ‹–æ­» */
+    if (ms <= 800u) g_nav_settle_ms = ms;   /* ³¬¹ı 800ms ²»½ÓÊÜ, ·ÀÖ¹°ÑÂ·ÏßÍÏËÀ */
 }
 uint16_t Nav_GetSettleMs(void) { return g_nav_settle_ms; }
 

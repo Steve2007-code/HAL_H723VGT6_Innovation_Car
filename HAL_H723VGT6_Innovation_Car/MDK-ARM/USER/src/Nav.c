@@ -2007,8 +2007,12 @@ void Nav_RoutePoll(void)
         s_route_settle_ms = 0;
         g_force_strafe = 0;
         Nav_SetDockYaw(999.0f);   /* F3: clear global dock, else later <<p>> turns 90 deg */
-        printf("# route%d DONE (LINE, %d pts)  final odom=(%.0f,%.0f) yaw=%.1f\r\n",
-               rt_id, rt_n, g_pose.x, g_pose.y, g_pose.yaw * 57.29578f);
+        /* 2026-11-30: 拆成两条 printf。原来 "/%d %d + 3 个 double/" 混在一条里,
+           armcc 把第一个 %d 的实参漏装了(反汇编里没有 LDRB r1,[rt_id]),
+           打印出来的是上一条语句 Nav_SetDockYaw 残留的 r1=0 -> "route1" 变 "route0"。 */
+        printf("# route%d DONE (LINE, %d pts)\r\n", (int)rt_id, (int)rt_n);
+        printf("#   final odom=(%.0f,%.0f) yaw=%.1f\r\n",
+               g_pose.x, g_pose.y, g_pose.yaw * 57.29578f);
         return;
     }
 
@@ -2038,8 +2042,12 @@ void Nav_RoutePoll(void)
         s_route_settle_ms = 0;
         g_force_strafe = 0;
         Nav_SetDockYaw(999.0f);
-        printf("# route%d DONE (%d pts)  final odom=(%.0f,%.0f) yaw=%.1f\r\n",
-               rt_id, rt_n, g_pose.x, g_pose.y, g_pose.yaw * 57.29578f);
+        /* 2026-11-30: 拆成两条 printf。原来 "/%d %d + 3 个 double/" 混在一条里,
+           armcc 把第一个 %d 的实参漏装了(反汇编里没有 LDRB r1,[rt_id]),
+           打印出来的是上一条语句 Nav_SetDockYaw 残留的 r1=0 -> "route1" 变 "route0"。 */
+        printf("# route%d DONE (%d pts)\r\n", (int)rt_id, (int)rt_n);
+        printf("#   final odom=(%.0f,%.0f) yaw=%.1f\r\n",
+               g_pose.x, g_pose.y, g_pose.yaw * 57.29578f);
         return;
     }
 
