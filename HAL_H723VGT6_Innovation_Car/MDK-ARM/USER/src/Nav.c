@@ -24,7 +24,7 @@ static float s_acc_lp[2] = {0.0f, 0.0f};
 static float s_va[2]     = {0.0f, 0.0f};
 /* 到点前减速度 (T 形曲线的下降段): v_allow = sqrt(2*a*d)
    原来是写死的 1.6f = 2*0.8, 现改成变量, 用 <<D a>> 现场扫参 */
-float   g_nav_a_dec = 1.00f;   /* 与 g_ch_acc_v 对称, 才是真正的 T 形梯形 */
+float   g_nav_a_dec = 0.45f;   /* 2026-12-01: 1.0 -> 0.8, 刹车更柔 */   /* 与 g_ch_acc_v 对称, 才是真正的 T 形梯形 */
 uint8_t g_nav_state      = NAV_IDLE;
 uint8_t g_nav_wp_total   = 0;
 uint8_t g_nav_wp_index   = 0;
@@ -179,12 +179,14 @@ static float s_nav_vmax = 0.75f;
 /* 拐前减速: 到拐点还剩这么多 mm, 且接下来要拐 >45 度 -> 先把速度压到 NAV_CORNER_V */
 /* 拐前减速: 到拐点还剩 350mm 且要拐 >45 度时, 先把速度压到 0.25。
    (2026-12-01 曾试过 450/0.12, 摆尾是小了但整圈慢 8 秒、拖得更长, 已回滚) */
-#define NAV_CORNER_MM   350.0f
-#define NAV_CORNER_V    0.75f   /* 2026-12-01: 按用户要求关掉拐前减速(等于不生效) */
+/* 2026-12-01: 圆角转弯 = 提前转向(见 nav_corner_blend) + 拐前适度减速。
+   0.75 全速过 90 度弯, 弧半径 625mm, 400mm 通道根本放不下。 */
+#define NAV_CORNER_MM   500.0f
+#define NAV_CORNER_V    0.30f   /* 2026-12-01: 按用户要求关掉拐前减速(等于不生效) */
 static float s_turn_ahead = 0.0f;   /* 本段终点之后要拐多少(rad, 带符号) */
 /* G19: S-curve. NAV_JERK limits how fast the speed command may change
    (m/s^3). 4.0 => acceleration ramps 0..1.0 m/s^2 in 0.25s. */
-#define NAV_JERK   4.0f
+#define NAV_JERK   1.5f   /* 2026-12-01: 4.0 -> 1.5, 指令本身更圆滑 */
 static float s_v_cmd = 0.0f;      /* last commanded speed magnitude (m/s) */
 /* G9 P1: split-turn state (from Go.c go_split_start) */
 static float   s_lock_yaw  = 0.0f;
@@ -279,8 +281,7 @@ static uint32_t s_eulerstuck_t0 = 0;
 #define NAV_EULERSTUCK_MS   300u
 static uint32_t s_align_bad_t0 = 0;
 #define NAV_ALIGN_BAD_MS    1500u   /* 平移时车头差 >60 度持续这么久 -> 停车 */    /* 冻结计时起点 */
-#define NAV_TURN_TIMEOUT_MS    3500u   /* 兜底值, 实际按角度算, 见 s_turn_allow_ms */
-static uint32_t s_turn_allow_ms = NAV_TURN_TIMEOUT_MS;
+#define NAV_TURN_TIMEOUT_MS    3500u   /* 兜底值, 实际用「卡住检测」见 NAV_TURN_STUCK_MS */
 /* 2026-12-01: 转向"卡住检测" —— 只要还在转就一直等, 800ms 不动才算失败 */
 static uint32_t s_turn_prog_ms  = 0;
 static float    s_turn_last_yaw = 0.0f;
@@ -344,6 +345,8 @@ static float s_route_dx = 0.0f;
 static float   s_backoff_mm   = 0.0f;
 /* 2026-12-01: 1 = 平移相不用横移纠偏, 改成航向偏置斜切回线 */
 static uint8_t s_no_strafe    = 1;
+/* 2026-12-01: 圆角转弯的航向提前量, 由 Nav_Update 每拍算一次 */
+static float   s_lead         = 0.0f;
 static uint8_t s_backing      = 0;
 static float   s_bo_x = 0.0f, s_bo_y = 0.0f;
 static float s_route_dy = 0.0f;
@@ -688,6 +691,17 @@ static uint8_t s_stop_at(uint8_t wpi)
     return s_wtask[wpi - 1];
 }
 
+/* 2026-12-01: 判断"正在去的那一站"本身是不是停靠点。
+   s_stop_at(wpi) 返回的是【刚离开的那一站】(决定出发时要不要原地对准);
+   这里要看【目的地】(决定这一段要不要圆角过渡 / 能不能中途停车)。
+   两者混用会出大问题: 从停靠点出发的那一段被当成"任务段", 中途一歪就停车。 */
+static uint8_t s_dest_stop(void)
+{
+    if (!rt_line) return 1;
+    if (s_wpi >= s_wpn) return 0;
+    return s_wtask[s_wpi] ? 1 : 0;
+}
+
 void Nav_Update(void)
 {
     float ex, ey, d, c, s, bx, by, vx, vy, wz, yaw_err, vlim, vn;
@@ -947,7 +961,23 @@ void Nav_Update(void)
     /* G66: 任务点判定 —— 只有任务点才停车转向 */
     s_is_task_now = 1;
     if (rt_line) s_is_task_now = s_stop_at(s_wpi);
-    if (s_all_stop) s_is_task_now = 1;   /* <<J 1>>: 所有拐点都停车转正 */   /* 任务标记随航点走, 不再靠坐标 +-10mm 匹配 */
+
+    if (s_all_stop) s_is_task_now = 1;   /* <<J 1>>: 所有拐点都停车转正 */
+
+    /* 2026-12-01: 圆角转弯 —— 拐点前 600mm 内把目标航向从本段方向渐变到下一段,
+       车就会沿一条圆弧过去。停靠点(s_is_task_now=1)不渐变, 那里必须停正。 */
+    s_lead = 0.0f;
+    if (s_no_strafe && s_turn_ahead != 0.0f && !s_dest_stop() && s_wpi + 1 < s_wpn)
+    {
+        float ldx = s_wpx[s_wpi] - g_pose.x;
+        float ldy = s_wpy[s_wpi] - g_pose.y;
+        /* 2026-12-01: 弧半径 ≈ 提前量/1.6。600mm -> 380mm 太大,
+           改成 320mm -> 弧半径约 200mm, 刚好在 400mm 通道里贴住拐点。 */
+        float ldk = 1.0f - sqrtf(ldx * ldx + ldy * ldy) / 320.0f;
+        if (ldk < 0.0f) ldk = 0.0f;
+        if (ldk > 1.0f) ldk = 1.0f;
+        s_lead = s_turn_ahead * ldk;
+    }
 
     yaw_err = Attitude_WrapPi(s_yaw_t - g_pose.yaw);
     wz = s_kp_yaw * yaw_err - s_kd_yaw * g_att.yaw_rate;
@@ -978,7 +1008,13 @@ void Nav_Update(void)
     {
         /* 2026-12-01: no-strafe 下航向偏置会主动让车斜切回线(最多 8 度), 门槛放宽到 15 度 */
         float gate = s_no_strafe ? 0.26f : NAV_TURN_GATE;
-        if (s_turn_phase != 0 && fabsf(yaw_err) > gate)
+        /* 判据要用"含圆角提前量"的目标, 否则 90 度的提前转向会被当成"歪了",
+           状态机退出平移相 -> 横移纠偏接管 -> 车一边横移一边转 = 绕拐点半圆。 */
+        /* 2026-12-01: 只有"终点是停靠点"的段才允许"歪了就停车对准"。
+           带过的段一旦复位, 车会中途停车重新对准, 圆角提前转向全废
+           (实测: 车头一直保持 180 度, 越过拐点才开始转)。 */
+        if (s_turn_phase != 0 && s_dest_stop() &&
+            fabsf(Attitude_WrapPi(s_yaw_t + s_lead - g_pose.yaw)) > gate)
             s_turn_phase = 0;
     }              /* 平移中航向跑偏过大 -> 重新停下对准 */
 
@@ -1120,7 +1156,21 @@ void Nav_Update(void)
     vy = s_kp_pos * by - s_kd_pos * g_chassis.fb_vy;
 
     /* ---- 到点前按距离限速 (减速度 0.8 m/s^2) ---- */
-    vlim = sqrtf(2.0f * g_nav_a_dec * d * 0.001f);   /* T: max allowed by braking */
+    /* T: max allowed by braking。2026-12-01: 二阶斜坡停车会多走 v*a/(2*j),
+       所以把这段余量从可用距离里扣掉(迭代一次足够)。 */
+    {
+        float am = g_nav_a_dec;
+        float dj = (g_ch_acc_jerk > 0.2f) ? g_ch_acc_jerk : 0.2f;
+        float de = d * 0.001f;
+        float v0 = sqrtf(2.0f * am * (de > 0.001f ? de : 0.001f));
+        float ex = v0 * am / (2.0f * dj);
+        /* 2026-12-01: 余量最多扣掉一半。以前余量>d 时 de 被夹到 1mm,
+           速度压到 0.055 m/s, 每段最后 200mm 蠕行 2 秒, 一圈白白多 30 秒。 */
+        if (ex > de * 0.5f) ex = de * 0.5f;
+        de -= ex;
+        if (de < 0.001f) de = 0.001f;
+        vlim = sqrtf(2.0f * am * de);
+    }
     if (vlim > s_nav_vmax) vlim = s_nav_vmax;
     /* 2026-12-01: 拐前减速。0.75 m/s 下一段直线 1.3 秒就到了, 等到拐点再拐
        弧半径 625mm 会直接甩出 400mm 通道; 所以离拐点 350mm 且要拐 >45 度时先压到 0.25。 */
@@ -1150,6 +1200,11 @@ void Nav_Update(void)
         float gy = s_wpy[s_wpi] - s_seg_y0;
         float gl = sqrtf(gx * gx + gy * gy);
         vy = 0.0f;
+        /* 2026-12-03: 末端兜底 —— 前后误差≈0 而横向差很大时, 光靠航向切不回来,
+           车会僵在原地(实测停在 (1999,1973) 不动)。只在这种情形放开一点横移,
+           直线段和过弯轨迹都不受影响。 */
+        if (fabsf(bx) < 0.06f && fabsf(by) > 0.06f)
+            vy = s_kp_pos * by * 0.5f;
         if (gl > 100.0f)
         {
             float ct = ((g_pose.x - s_seg_x0) * (-gy) +
@@ -1157,9 +1212,12 @@ void Nav_Update(void)
             float look = (d > 300.0f) ? d : 300.0f;
             float bias = -atanf(ct / look);
             float we;
-            if (bias >  0.14f) bias =  0.14f;
-            if (bias < -0.14f) bias = -0.14f;
-            we = Attitude_WrapPi(s_yaw_t + bias - g_pose.yaw);
+            if (bias >  0.26f) bias =  0.26f;
+            if (bias < -0.26f) bias = -0.26f;
+            /* 2026-12-01: 圆角转弯 —— 拐点前 600mm 内把目标航向从本段方向
+               平滑过渡到下一段方向, 车就会走出一条圆弧, 而不是到点才甩 90 度。
+               停靠点(s_is_task_now=1)不做过渡, 那里必须停正。 */
+            we = Attitude_WrapPi(s_yaw_t + s_lead + bias - g_pose.yaw);
             wz = s_kp_yaw * we - s_kd_yaw * g_att.yaw_rate + s_yaw_i;
             if (wz >  s_turn_wz_max) wz =  s_turn_wz_max;
             if (wz < -s_turn_wz_max) wz = -s_turn_wz_max;

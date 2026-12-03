@@ -241,7 +241,7 @@ function draw(){
     ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
     ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif';
     ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.fillText(String(i+1), X, Y+0.5);
+    ctx.fillText(String(t.id || (i+1)), X, Y+0.5);
     ctx.fillStyle='rgba(255,255,255,.85)'; ctx.font='10px Microsoft YaHei';
     ctx.fillText((TTYPE[t.type]||TTYPE.grab).name, X, Y-16);
   });
@@ -276,7 +276,7 @@ cv.addEventListener('mousedown',e=>{
 
   if (mode==='task'){
     const q = snapPt(w);
-    tasks.push({ x:q.x, y:q.y, type:curType });
+    tasks.push({ x:q.x, y:q.y, type:curType, id: tasks.length + 1 });
     renderTasks(); draw(); return;
   }
   segStart = snapPt(w); segNow = {x:segStart.x, y:segStart.y};
@@ -351,7 +351,7 @@ function renderTasks(){
   el.innerHTML = tasks.map((t,i)=>{
     const ty=TTYPE[t.type]||TTYPE.grab;
     return `<div class="taskRow">
-      <span class="idx">${i+1}</span>
+      <span class="idx">#${t.id || (i+1)}</span>
       <span class="nm" style="color:${ty.color}">${ty.name}</span>
       <span style="color:#7a7a95;font-size:11px">(${t.x},${t.y})</span>
       <button onclick="moveTask(${i},-1)">↑</button>
@@ -365,7 +365,8 @@ window.moveTask=(i,d)=>{
   const j=i+d; if(j<0||j>=tasks.length) return;
   [tasks[i],tasks[j]]=[tasks[j],tasks[i]]; renderTasks();
 };
-window.delTask=i=>{ tasks.splice(i,1); renderTasks(); };
+window.delTask=i=>{ tasks.splice(i,1); renumber(); renderTasks(); };
+window.renumber=()=>{ tasks.forEach((t,k)=>{ t.id = k + 1; }); };
 
 document.getElementById('typeRow').innerHTML = Object.entries(TTYPE).map(([k,v])=>
   `<button class="typeBtn ${k==='grab'?'on':''}" data-t="${k}" style="border-color:${v.color}">${v.name}</button>`
@@ -408,7 +409,7 @@ document.getElementById('btnExpTasks').onclick=()=>{
   if(!tasks.length){ alert('还没标任务点'); return; }
   const L=['# 任务流 '+tasks.length+' 步'];
   tasks.forEach((t,i)=>{
-    L.push('<<task '+(i+1)+' '+t.type+' '+Math.round(t.x)+' '+Math.round(t.y)+'>>');
+    L.push('<<task '+(t.id || (i+1))+' '+t.type+' '+Math.round(t.x)+' '+Math.round(t.y)+'>>');
   });
   document.getElementById('out').value=L.join('\n');
 };

@@ -3,9 +3,10 @@
 仿 **LDRobot LDS00 Tool (ld_desktop V2.3.12)** 的黑色极坐标雷达上位机，
 数据源为乐动 LD19（DTOF）雷达的中国版串口协议。
 
-- 源码：`ld19_viewer.py`（单文件，PyQt5）
-- 可执行：`dist/LD19Viewer.exe`（免安装，双击即用）
-- 环境：Python 3.8 + PyQt5 + pyserial
+- 源码：`ld19_viewer.py`（单文件，PyQt5，**Windows / Linux 同一份**）
+- 可执行：`dist/LD19Viewer.exe`（Windows 免安装，双击即用）
+- Linux / Orange Pi AIpro：`bash install_linux.sh` → `bash run_linux.sh`（见第六节）
+- 环境：Python 3.8+ / PyQt5 / pyserial
 - 预览：`预览.png`
 
 ![预览](预览.png)
@@ -40,7 +41,7 @@
 | 拖尾 | 1~6 圈余晖，旧圈按透明度衰减 |
 | 量程 | **默认固定 12 m（刻度轴纹丝不动）**；手动可 4/8/12/16/20/25 m；「自动」为分档跳变 |
 | 几何 | 角度零位偏移 ±180°、左右镜像 |
-| **过滤区域** | 只显示区域内的点：**圆形（半径）/ 方形（边长）/ 扇形（半径+张角+正方向）**，圆形与方形还可整体偏移，边界画琥珀虚线 |
+| **过滤区域** | 只显示区域内的点：**圆形 / 方形 / 扇形 / 扇环**，可设半径、边长、内外径、张角、正方向、中心偏移，边界画琥珀虚线 |
 | 鼠标 | 滚轮以光标为中心缩放、左键拖动平移、双击复位 |
 | 导出 | 保存截图 PNG、导出点云 CSV（angle,dist,intensity,x,y） |
 | 状态 | HUD 显示帧率、转速、点/圈、累计帧数、校验模式 |
@@ -65,13 +66,18 @@
 
 | 形状 | 填什么 | 判定 |
 |---|---|---|
-| 圆形 | **半径** 0.5~15 m + 偏移X/Y | `(x-dx)² + (y-dy)² ≤ R²` |
+| 圆形 | **半径** 0.5~15 m + 偏移X/Y（可加**内径**变圆环） | `(x-dx)² + (y-dy)² ≤ R²`（有内径时再加 `≥ r_in²`） |
 | 方形 | **边长** 0.5~15 m + 偏移X/Y | `\|x-dx\| ≤ L/2 且 \|y-dy\| ≤ L/2` |
 | 扇形 | **半径 + 张角 + 正方向** | `r ≤ R` 且 `\|θ − 正方向\| ≤ 张角/2` |
+| **扇环** | **外径 + 内径 + 张角 + 正方向** | `r_in ≤ r ≤ R` 且 `\|θ − 正方向\| ≤ 张角/2` |
 
+- **内径**（0~15 m，0 = 实心）：给圆形加内径就是**圆环**，给扇环就是**内外两环之间**。
+  例如扇环 内径 1.5 / 外径 4.0 / 张角 90° / 正方向 0°，
+  只保留正前方 ±45°、1.5~4 m 这个"扇形圆环带"里的点。
+  内径一旦 ≥ 外径，外径会自动顶上去一格，不会出现空区域。
 - **偏移X / 偏移Y**（±15 m）：把圆形、方形的中心从雷达挪到别处。
   X+ 向右、Y+ 向正前方；例如边长 4 m + 偏移(+2, +1.5)，
-  方形就覆盖雷达前方偏右的一块区域。扇形不支持偏移（它本身就绕中心）。
+  方形就覆盖雷达前方偏右的一块区域。扇形 / 扇环不支持偏移（它们本来就绕中心）。
 - 正方向 0° = 雷达正前方（画布正上方），可转 ±180°；张角 10~360°
 - 区域按**显示坐标**计算，所以跟着「零位偏移 / 左右镜像」一起转，看到什么就过滤什么
 - 导出 CSV、保存截图都只含区域内数据；HUD 会显示当前过滤条件
@@ -235,6 +241,107 @@ build_exe.bat
 | `MainWindow` | 工具栏、状态栏、导出、快捷键、QSettings 记忆 |
 
 绘图性能：点按颜色分 40 桶批量 `drawPoints`，1000 点 @30 fps 无压力。
+
+---
+
+## 六、在 Linux / Orange Pi AIpro 上运行
+
+同一份 `ld19_viewer.py` 即可跨平台跑（Windows / Linux aarch64），无需改代码。
+
+### 1. 装环境（一键）
+
+把整个 `雷达LD19` 目录拷到板子上（U 盘 / scp / samba 都行），然后：
+
+```bash
+cd ~/Steve_folder/雷达LD19     # 换成你实际放的目录
+bash install_linux.sh
+```
+
+脚本会做三件事：
+
+| 动作 | 说明 |
+|---|---|
+| `apt install python3-pyqt5 python3-serial fonts-noto-cjk` | **用发行版包，不要 `pip install PyQt5`**——aarch64 上没有稳定的现成 wheel，官方源里的最省事 |
+| `usermod -aG dialout $USER` | 访问 `/dev/ttyUSB*` 需要，**必须注销重登才生效** |
+| 依赖 + 串口自检 | 分别检查**系统 python** 和**当前 conda python**，指出哪个能用、哪个是 CP210x |
+
+> 中文字体 `fonts-noto-cjk` 一定要装，否则界面中文全是方块。
+
+### 2. 运行
+
+```bash
+bash run_linux.sh                   # 推荐：自动挑解释器 + 处理 DISPLAY
+bash run_linux.sh --port /dev/ttyUSB0
+PYTHON=/usr/bin/python3 bash run_linux.sh    # 手动指定解释器
+```
+
+**`run_linux.sh` 会自动挑解释器**，这是板子上最容易踩的坑：
+
+> Orange Pi AIpro 镜像自带 miniconda，终端里默认 `python3` 是 conda 的
+> （提示符前面有 `(base)`）。而 `apt install python3-pyqt5` 只装进
+> **系统 python**（`/usr/bin/python3`），conda 环境不会去
+> `/usr/lib/python3/dist-packages` 找包 —— 于是直接 `python3 ld19_viewer.py`
+> 必然报 `ModuleNotFoundError: No module named 'PyQt5'`。
+>
+> 脚本会依次探测 `$PYTHON` → 当前 `python3` → `/usr/bin/python3` → 各版本，
+> 找到第一个能 `import PyQt5, serial` 的就用它启动，所以 `(base)` 环境下也能一键跑。
+
+
+chmod +x run_linux.sh install_linux.sh   # 想用 ./run_linux.sh 这样执行的话
+```
+
+插上雷达后先确认设备节点：
+
+```bash
+ls /dev/ttyUSB*        # 正常会有 /dev/ttyUSB0
+dmesg | tail -5        # 能看到 cp210x converter now attached to ttyUSB0
+```
+
+程序启动时会**自动优先选中 CP210x**（VID:PID = `10C4:EA60`），
+因为 Linux 下插拔后 ttyUSB 号会变，不用每次手动挑。
+
+### 3. 没接显示器怎么办
+
+| 方式 | 做法 | 评价 |
+|---|---|---|
+| HDMI 直连 | 板子接显示器，桌面终端里跑 | 最简单，车上调试建议留个 HDMI |
+| VNC | `sudo apt install -y x11vnc`，`x11vnc -display :0 -localhost no -forever`，电脑用 VNC 客户端连 | 车里最实用，鼠标键盘都能操作 |
+| SSH X11 | `ssh -X HwHiAiUser@orangepiaipro` 再运行 | 能用但很卡，只适合偶尔看一眼 |
+
+`run_linux.sh` 检测到没有 `DISPLAY`/`WAYLAND_DISPLAY` 会直接给出上面三种方案，不会静默失败。
+
+### 4. 桌面图标（可选）
+
+```bash
+cp LD19Viewer.desktop ~/Desktop/
+chmod +x ~/Desktop/LD19Viewer.desktop
+# 若目录不是 /home/HwHiAiUser/Steve_folder/雷达LD19，改一下里面的 Exec 和 Icon 路径
+```
+
+### 5. 跨平台适配了什么
+
+| 项目 | 处理 |
+|---|---|
+| 中文字体 | Windows 用「微软雅黑」，Linux 自动退到 Noto Sans CJK / 文泉驿，都没有才用系统默认 |
+| 符号图标 | ⟳ ⛶ ⚙ 优先 Segoe UI Symbol，Linux 退到 Noto Sans Symbols / DejaVu |
+| 串口枚举 | 直接把 `/dev/ttyUSBx` 显示为端口名，并自动识别 CP210x |
+| 权限报错 | 捕获 `Permission denied`，弹窗直接给出 `usermod -aG dialout` 的修复命令 |
+| 保存路径 | 有 `~/Desktop` 就存桌面，没有就存 `~`，不再硬编码 Windows 路径 |
+| 小屏适配 | 初始窗口按屏幕可用区域自动收缩；右侧参数面板改为可滚动；窄屏自动隐藏底部提示、HUD 压到角度标注时自动让位 |
+
+> 性能参考：Orange Pi AIpro（4×A7x + 昇腾 310B）跑 456 点 @30 fps 毫无压力，
+> CPU 占用远低于 10%。真觉得卡，把 `_build_ui` 里 `QTimer.start(33)` 改成 50 即可。
+
+### 6. 板子上常见报错
+
+| 报错 | 原因 | 解决 |
+|---|---|---|
+| `ModuleNotFoundError: No module named 'PyQt5'` | 在 conda 环境（提示符有 `(base)`）里跑，而 apt 只把 PyQt5 装进系统 python | `bash run_linux.sh`（自动挑解释器），或 `PYTHON=/usr/bin/python3 bash run_linux.sh` |
+| 同上，但**已经跑了新版 `run_linux.sh`** | 板子上那份还是旧脚本（旧版直接 `exec python3`） | `grep -c 'pick=' run_linux.sh` 返回 0 就是旧版，重新拷贝脚本即可 |
+| `qt.qpa.plugin: could not load the Qt platform plugin "xcb"` | 缺 xcb 运行库 | `sudo apt install -y libxcb-xinerama0 libxcb-cursor0 libxkbcommon-x11-0` |
+| 界面中文全是方块 | 没装 CJK 字体 | `sudo apt install -y fonts-noto-cjk` |
+| `could not open port /dev/ttyUSB0: Permission denied` | 不在 dialout 组 / 没重登 | `sudo usermod -aG dialout $USER` 后**重新登录** |
+| 找不到 `/dev/ttyUSB0` | 雷达没插好，或 CP210x 驱动没起来 | `lsusb` 看有没有 `10c4:ea60`；`dmesg` 末尾看驱动报错 |
 
 ---
 

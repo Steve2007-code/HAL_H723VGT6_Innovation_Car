@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=LD19 雷达上位机
+Name[en]=LD19 Viewer
+Comment=乐动 LD19 激光雷达实时点云显示
+Exec=bash -c "cd '/home/HwHiAiUser/Steve_folder/雷达LD19' && bash run_linux.sh"
+Icon=/home/HwHiAiUser/Steve_folder/雷达LD19/assets/icon.png
+Terminal=false
+Categories=Utility;Science;
+StartupWMClass=ld19_viewer.py

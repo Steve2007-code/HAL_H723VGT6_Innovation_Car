@@ -45,7 +45,8 @@ typedef struct
 } Chassis_t;
 
 extern Chassis_t g_chassis;
-extern float     g_ch_acc_v;      /* 加减速度 m/s^2, <<D>> 现场改 */
+extern float     g_ch_acc_v;
+extern float     g_ch_acc_jerk;   /* 加加速度 m/s^3 (<<D>> 分级用) */      /* 加减速度 m/s^2, <<D>> 现场改 */
 
 void    Chassis_Init(void);
 void    Chassis_SetBodyVel(float vx, float vy, float wz);
@@ -55,7 +56,9 @@ void    Chassis_SetDir(uint8_t idx, float d);
 void    Chassis_Single(uint8_t idx, float rad);
 void    Chassis_SingleExit(void);
 void    Chassis_GetBodyVel(float *vx, float *vy, float *wz);
-void    Chassis_SetAccV(float a);   /* T 形曲线: 加减速度 m/s^2 */
+void    Chassis_SetAccV(float a);
+void    Chassis_SetAccJerk(float j);
+float   Chassis_GetAccJerk(void);   /* T 形曲线: 加减速度 m/s^2 */
 float   Chassis_GetAccV(void);
 
 #endif

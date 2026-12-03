@@ -4,7 +4,9 @@
 
 Chassis_t g_chassis;
 /* 加减速度限值: 默认 = CH_ACC_V; <<D a>> 现场改, 不发命令则行为与改前完全一致 */
-float g_ch_acc_v = 1.0f;     /* 2026-11-21 实测 <<D 1.0>> 终点误差最小, 设成默认值 */
+float g_ch_acc_v = 0.45f;
+/* 2026-12-01: 加速度变化率上限。起步/收尾靠它变柔和, 中段仍用 g_ch_acc_v。 */
+float g_ch_acc_jerk = 4.0f;    /* 2026-12-01: 1.0 -> 0.8, 起步更柔 */     /* 2026-11-21 实测 <<D 1.0>> 终点误差最小, 设成默认值 */
 
 /* 轮序 0/1/2/3 与电机数据块的对应关系 */
 static DM_Motor_Data *const s_mot[4] =
@@ -104,6 +106,8 @@ void Chassis_SetAccV(float a)
     if (a > 0.10f && a < 8.0f) g_ch_acc_v = a;
 }
 float Chassis_GetAccV(void) { return g_ch_acc_v; }
+void  Chassis_SetAccJerk(float j) { if (j > 0.2f && j < 30.0f) g_ch_acc_jerk = j; }
+float Chassis_GetAccJerk(void) { return g_ch_acc_jerk; }
 
 void Chassis_SingleExit(void)
 {
@@ -130,6 +134,31 @@ void Chassis_GetBodyVel(float *vx, float *vy, float *wz)
   * @brief  底盘周期任务 (5 ms)
   * @note   斜坡 -> 逆解 -> 等比限幅 -> 四帧下发; 同时做反馈正解
   */
+/* 2026-12-01: 带 jerk 限制的二阶斜坡。
+   sth: 当前加速度(m/s^2), 每拍允许变化 djerk; 速度每拍最多变 sth*0.005。 */
+static float s_avx = 0.0f;
+static float s_avy = 0.0f;
+static float s_ramp2(float *acc, float cur, float tgt, float amax, float jerk)
+{
+    float need, da, dj;
+    if (cur == tgt) { *acc = 0.0f; return tgt; }
+    need = (tgt - cur) / 0.005f;              /* 需要的加速度 (m/s^2) */
+    if (need >  amax) need =  amax;
+    if (need < -amax) need = -amax;
+    dj = jerk * 0.005f;                       /* 每拍允许的加速度变化 (m/s^2) */
+    da = *acc;                                /* 当前加速度 */
+    if (need > da + dj)      da += dj;        /* 加速度本身限斜率 = jerk */
+    else if (need < da - dj) da -= dj;
+    else                     da  = need;
+    *acc = da;
+    {
+        float nv = cur + da * 0.005f;
+        /* 2026-12-01: 只有"越过目标"才钳位(带方向), 否则加速过程会被压成低速 */
+        if ((tgt - nv) * (tgt - cur) <= 0.0f) { nv = tgt; *acc = 0.0f; }
+        return nv;
+    }
+}
+
 void Chassis_Update(void)
 {
     uint8_t i;
@@ -143,9 +172,14 @@ void Chassis_Update(void)
         g_chassis.fb_rad[i] = s_mot[i]->VEL * g_chassis.dir[i];
     Chassis_GetBodyVel(&g_chassis.fb_vx, &g_chassis.fb_vy, &g_chassis.fb_wz);
 
-    /* ---- 斜坡 ---- */
-    g_chassis.cvx = s_ramp(g_chassis.cvx, g_chassis.vx, dtv);
-    g_chassis.cvy = s_ramp(g_chassis.cvy, g_chassis.vy, dtv);
+    /* ---- 斜坡 ----
+       2026-12-01: vx/vy 改成二阶(带 jerk)斜坡: 加速度按 g_ch_acc_jerk 爬升,
+       到达 g_ch_acc_v 后维持。起步/收尾因此是平滑的, 不会瞬间给扭矩让轮子空转,
+       而中段仍能用较大的加速度跑起来。wz 保持一阶。 */
+    g_chassis.cvx = s_ramp2(&s_avx, g_chassis.cvx, g_chassis.vx,
+                            g_ch_acc_v, g_ch_acc_jerk);
+    g_chassis.cvy = s_ramp2(&s_avy, g_chassis.cvy, g_chassis.vy,
+                            g_ch_acc_v, g_ch_acc_jerk);
     g_chassis.cwz = s_ramp(g_chassis.cwz, g_chassis.wz, dtw);
 
     /* ---- 单轮标定模式 ---- */

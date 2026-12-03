@@ -12,8 +12,11 @@ Attitude_t g_att;
   */
 float Attitude_WrapPi(float a)
 {
-    while (a >   ATT_PI) a -= ATT_2PI;
-    while (a <  -ATT_PI) a += ATT_2PI;
+    uint8_t n = 0;
+    /* 2026-12-01: 加上限 + NaN 保护(ISR 里每拍调用几十次, 异常值会冻死 TIM4 中断) */
+    if (!(a > -1000.0f && a < 1000.0f)) return 0.0f;
+    while (a >   ATT_PI && n < 200u) { a -= ATT_2PI; n++; }
+    while (a <  -ATT_PI && n < 200u) { a += ATT_2PI; n++; }
     return a;
 }
 

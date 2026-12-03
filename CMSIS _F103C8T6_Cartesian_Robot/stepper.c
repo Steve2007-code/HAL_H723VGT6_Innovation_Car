@@ -94,7 +94,8 @@ static int32_t pos_clamp(uint8_t idx, int32_t p)
 static void pin_out_init(GPIO_TypeDef *port, uint8_t pin)
 {
     if (pin < 8) {
-        port->CRL &= ~(0xFU << (pin * 4));
+        port->CRL &= ~(0xFU << (pin * 4)
+			);
         port->CRL |=  (0x3U << (pin * 4));      /* 50MHz ÍÆÍìÊä³ö */
     } else {
         port->CRH &= ~(0xFU << ((pin - 8) * 4));

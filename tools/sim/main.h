@@ -14,6 +14,10 @@ typedef struct { int dummy; } SPI_HandleTypeDef;
 typedef struct { int dummy; } UART_HandleTypeDef;
 typedef struct { int dummy; } GPIO_TypeDef;
 typedef struct { int dummy; } DMA_HandleTypeDef;
+typedef struct { int dummy; } FDCAN_HandleTypeDef;
+typedef struct { int dummy; } IWDG_HandleTypeDef;
+static inline uint32_t HAL_GetTick(void) { return 0u; }
+static inline void HAL_Delay(uint32_t ms) { (void)ms; }
 typedef int HAL_StatusTypeDef;
 
 /* CMSIS 关中断: PC 上无意义, 空实现 */

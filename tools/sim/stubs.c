@@ -6,6 +6,8 @@
 uint32_t Tick = 0;
 
 Chassis_t  g_chassis;
+float      g_ch_acc_v    = 0.45f;
+float      g_ch_acc_jerk = 4.0f;
 Attitude_t g_att;
 volatile uint8_t  g_imu_dead = 0;
 volatile uint32_t g_imu_restart_cnt = 0;

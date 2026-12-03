@@ -50,7 +50,7 @@ from PyQt5.QtCore import Qt, QPointF, QRectF, QSettings, QTimer
 # ------------------------------------------------------------------ 常量
 
 APP_NAME = 'LD19 Viewer'
-APP_VER = 'v1.0'
+APP_VER = 'v1.6'
 ORG_NAME = 'Steve'
 
 PKT_LEN = 47
@@ -65,8 +65,8 @@ RANGE_VALUES = [0, 4, 8, 12, 16, 20, 25]
 AUTO_LADDER = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 25.0]
 
 # 显示区域过滤（ROI）
-ROI_ITEMS = ['不过滤', '圆形', '方形', '扇形']
-ROI_KEYS = ['none', 'circle', 'square', 'sector']
+ROI_ITEMS = ['不过滤', '圆形', '方形', '扇形', '扇环']
+ROI_KEYS = ['none', 'circle', 'square', 'sector', 'ring']
 
 # 配色（深色主题）
 C_BG = QtGui.QColor('#0A0B0D')          # 画布背景：纯黑
@@ -79,6 +79,70 @@ C_WARN = QtGui.QColor('#FFB020')
 C_ERR = QtGui.QColor('#FF4D4F')
 C_PANEL = QtGui.QColor('#14171C')
 C_PANEL_HI = QtGui.QColor('#1C2129')
+
+# ------------------------------------------------------------------ 跨平台适配
+
+# UI 字体候选：Windows 走雅黑，Linux(Orange Pi) 走 Noto/文泉驿，缺失时交回 Qt 默认
+UI_FONT_CANDIDATES = [
+    'Microsoft YaHei', 'Microsoft YaHei UI',
+    'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC',
+    'WenQuanYi Micro Hei', 'WenQuanYi Zen Hei',
+    'Droid Sans Fallback', 'DejaVu Sans', 'Arial',
+]
+SYM_FONT_CANDIDATES = [
+    'Segoe UI Symbol', 'Noto Sans Symbols2', 'Noto Sans Symbols',
+    'DejaVu Sans', 'Symbola', 'FreeSerif',
+]
+
+_ui_family = None
+_sym_family = None
+
+
+def _pick_family(cands, fb=''):
+    try:
+        fams = set(QtGui.QFontDatabase().families())
+    except Exception:
+        return fb
+    for c in cands:
+        if c in fams:
+            return c
+    return fb
+
+
+def init_fonts():
+    """探测一次可用字体，必须在 QApplication 创建之后调用。"""
+    global _ui_family, _sym_family
+    if _ui_family is None:
+        _ui_family = _pick_family(UI_FONT_CANDIDATES)
+        _sym_family = _pick_family(SYM_FONT_CANDIDATES, _ui_family)
+
+
+def ui_font(size, bold=False):
+    init_fonts()
+    f = QtGui.QFont(_ui_family, size)
+    if bold:
+        f.setBold(True)
+    return f
+
+
+def sym_font(size=13):
+    init_fonts()
+    return QtGui.QFont(_sym_family, size)
+
+
+def user_dir():
+    """保存对话框默认目录：Linux 上没有 Desktop 就退回 HOME。"""
+    home = os.path.expanduser('~')
+    for d in (os.path.join(home, 'Desktop'), home, os.getcwd()):
+        if os.path.isdir(d):
+            return d
+    return os.getcwd()
+
+
+def is_cp210x(p):
+    """CP210x (VID:PID 10C4:EA60) —— LD19 常用的 USB 转串口。"""
+    return '10C4:EA60' in ((getattr(p, 'hwid', '') or '').upper())
+
 
 # 距离着色渐变（深青 → 绿 → 黄 → 橙 → 红）
 DIST_STOPS = [
@@ -360,6 +424,7 @@ class RadarView(QtWidgets.QWidget):
         self.pan = QPointF(0.0, 0.0)
         self.rings = 12
         self.cursor = None          # 光标位置（控件坐标）
+        self._hud_rect = None       # 上一帧 HUD 占位，用于避让角度标注
         self._dragging = False
         self._drag_last = None
         self._bucket_cache = {}
@@ -500,17 +565,20 @@ class RadarView(QtWidgets.QWidget):
                 p.drawLine(c, QPointF(x, y))
         # 角度标注
         if self.cfg['show_angle']:
-            p.setFont(QtGui.QFont('Microsoft YaHei', 9))
+            p.setFont(ui_font(9))
             p.setPen(C_TEXT)
             for a in range(0, 360, 30):
                 rad = math.radians(a)
                 x = cx + (R + 21) * math.sin(rad)
                 y = cy - (R + 21) * math.cos(rad)
-                p.drawText(QRectF(x - 26, y - 11, 52, 22), Qt.AlignCenter,
-                           '%d°' % a)
+                rect = QRectF(x - 26, y - 11, 52, 22)
+                # 小窗口下 HUD 会压到角度标注，直接让位（避免文字叠字）
+                if self._hud_rect is not None and self._hud_rect.intersects(rect):
+                    continue
+                p.drawText(rect, Qt.AlignCenter, '%d°' % a)
         # 距离刻度（沿 90° 轴）
         if self.cfg['show_range_tick']:
-            p.setFont(QtGui.QFont('Microsoft YaHei', 8))
+            p.setFont(ui_font(8))
             step = max(1.0, round(rng / 6.0))
             m = step
             while m < rng:
@@ -527,21 +595,31 @@ class RadarView(QtWidgets.QWidget):
 
     # ---- 显示区域过滤（ROI）
     def in_roi(self, mx, my):
-        """判断米制显示坐标是否落在过滤区域内（圆形/方形支持中心偏移）。"""
+        """判断米制显示坐标是否落在过滤区域内。
+
+        圆形 / 方形支持中心偏移；圆形和扇环支持"内径"（0 = 实心）。
+        """
         shape = self.cfg['roi_shape']
         if shape == 'none':
             return True
         s = float(self.cfg['roi_size'])
+        inner = float(self.cfg['roi_inner'])
+        if inner < 0 or inner >= s:      # 内径不小于外径时按实心处理
+            inner = 0.0
         if shape == 'circle':
             dx = mx - self.cfg['roi_dx']
             dy = my - self.cfg['roi_dy']
-            return dx * dx + dy * dy <= s * s
+            r2 = dx * dx + dy * dy
+            return r2 <= s * s and (inner <= 0 or r2 >= inner * inner)
         if shape == 'square':
             h = s * 0.5
             return (abs(mx - self.cfg['roi_dx']) <= h and
                     abs(my - self.cfg['roi_dy']) <= h)
-        if shape == 'sector':
-            if mx * mx + my * my > s * s:
+        if shape in ('sector', 'ring'):
+            r2 = mx * mx + my * my
+            if r2 > s * s:
+                return False
+            if shape == 'ring' and inner > 0 and r2 < inner * inner:
                 return False
             ang = math.degrees(math.atan2(mx, my)) % 360.0
             d = abs((ang - self.cfg['roi_dir'] + 180.0) % 360.0 - 180.0)
@@ -554,6 +632,9 @@ class RadarView(QtWidgets.QWidget):
         if shape == 'none':
             return
         s = float(self.cfg['roi_size']) * ppm
+        rin = float(self.cfg['roi_inner']) * ppm
+        if rin < 0 or rin >= s:
+            rin = 0.0
         ox = self.cfg['roi_dx'] * ppm
         oy = self.cfg['roi_dy'] * ppm
         ecx, ecy = cx + ox, cy - oy          # 区域中心（屏幕坐标）
@@ -565,17 +646,33 @@ class RadarView(QtWidgets.QWidget):
         p.setPen(pen)
 
         if shape == 'circle':
-            p.drawEllipse(QPointF(ecx, ecy), s, s)
+            if rin > 0:                      # 圆环：外圆 + 内圆（奇偶填充挖空）
+                path = QtGui.QPainterPath()
+                path.setFillRule(Qt.OddEvenFill)
+                path.addEllipse(QPointF(ecx, ecy), s, s)
+                path.addEllipse(QPointF(ecx, ecy), rin, rin)
+                p.drawPath(path)
+            else:
+                p.drawEllipse(QPointF(ecx, ecy), s, s)
         elif shape == 'square':
             h = s * 0.5
             p.drawRect(QRectF(ecx - h, ecy - h, s, s))
-        elif shape == 'sector':
+        elif shape in ('sector', 'ring'):
             d = self.cfg['roi_dir']
             span = self.cfg['roi_span']
-            rect = QRectF(cx - s, cy - s, 2 * s, 2 * s)
-            path = QtGui.QPainterPath(QPointF(cx, cy))
-            path.arcTo(rect, 90.0 - (d - span * 0.5), -span)
-            path.closeSubpath()
+            a0 = 90.0 - (d - span * 0.5)     # Qt 角度（逆时针为正）
+            rect_o = QRectF(ecx - s, ecy - s, 2 * s, 2 * s)
+            path = QtGui.QPainterPath()
+            if shape == 'ring' and rin > 0:
+                rect_i = QRectF(ecx - rin, ecy - rin, 2 * rin, 2 * rin)
+                path.arcMoveTo(rect_o, a0)
+                path.arcTo(rect_o, a0, -span)          # 外弧（顺时针）
+                path.arcTo(rect_i, a0 - span, span)    # 内弧（折回）
+                path.closeSubpath()
+            else:
+                path = QtGui.QPainterPath(QPointF(ecx, ecy))
+                path.arcTo(rect_o, a0, -span)
+                path.closeSubpath()
             p.drawPath(path)
         p.setBrush(Qt.BrushStyle.NoBrush)
 
@@ -658,16 +755,23 @@ class RadarView(QtWidgets.QWidget):
         if shape == 'none':
             return ''
         size = float(self.cfg['roi_size'])
+        inner = float(self.cfg['roi_inner'])
+        if inner < 0 or inner >= size:
+            inner = 0.0
+        ring = '%.1f~%.1f m' % (inner, size) if inner > 0 else '%.1f m' % size
         if shape == 'sector':
             return '扇形  %.1f m  ±%.0f°  @%.0f°' % (
                 size, self.cfg['roi_span'] * 0.5, self.cfg['roi_dir'])
+        if shape == 'ring':
+            return '扇环  %s  ±%.0f°  @%.0f°' % (
+                ring, self.cfg['roi_span'] * 0.5, self.cfg['roi_dir'])
         dx = self.cfg['roi_dx']
         dy = self.cfg['roi_dy']
         off = ''
         if abs(dx) > 1e-6 or abs(dy) > 1e-6:
             off = '  @(%+.1f, %+.1f)' % (dx, dy)
         name = '圆形' if shape == 'circle' else '方形'
-        return '%s  %.1f m%s' % (name, size, off)
+        return '%s  %s%s' % (name, ring, off)
 
     def _draw_hud(self, p, snap, rng):
         lines = []
@@ -701,12 +805,13 @@ class RadarView(QtWidgets.QWidget):
             if snap['error']:
                 lines.append(('详情', snap['error'][:30]))
 
-        p.setFont(QtGui.QFont('Microsoft YaHei', 9))
+        p.setFont(ui_font(9))
         fm = p.fontMetrics()
         w = 190.0
         for k, v in lines:
             w = max(w, 26 + fm.width(k) + 12 + fm.width(v))
         box = QRectF(14, 14, w + 16, 30 + 17 * len(lines))
+        self._hud_rect = box
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QtGui.QColor(16, 19, 24, 205))
         p.drawRoundedRect(box, 7, 7)
@@ -721,7 +826,7 @@ class RadarView(QtWidgets.QWidget):
         p.setPen(QtGui.QColor('#D6DEE9'))
         p.drawText(QPointF(40, 34), head)
 
-        p.setFont(QtGui.QFont('Microsoft YaHei', 8))
+        p.setFont(ui_font(8))
         y = 34 + 17
         for k, v in lines:
             p.setPen(C_TEXT_DIM)
@@ -740,7 +845,7 @@ class RadarView(QtWidgets.QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(grad)
         p.drawRoundedRect(bar, 3, 3)
-        p.setFont(QtGui.QFont('Microsoft YaHei', 7))
+        p.setFont(ui_font(7))
         p.setPen(C_TEXT_DIM)
         if self.cfg['color_mode'] == 'dist':
             p.drawText(QRectF(bar.left() - 34, bar.top() - 16, 50, 14),
@@ -763,7 +868,7 @@ class RadarView(QtWidgets.QWidget):
             return
         a = (math.degrees(math.atan2(dx, dy)) - self.cfg['angle_offset']) % 360.0
         txt = 'θ %.1f°   r %.2f m   x %.2f  y %.2f' % (a, r, -dx / ppm, dy / ppm)
-        p.setFont(QtGui.QFont('Microsoft YaHei', 8))
+        p.setFont(ui_font(8))
         fm = p.fontMetrics()
         box = QRectF(self.cursor.x() + 14, self.cursor.y() - 26,
                      fm.width(txt) + 16, 22)
@@ -847,9 +952,9 @@ class SettingsPanel(QtWidgets.QFrame):
         super(SettingsPanel, self).__init__(parent)
         self.cfg = cfg
         self.view = view
-        self.setFixedWidth(226)
+        self.setMinimumWidth(200)
         self.setStyleSheet(
-            'QFrame{background:%s;border-left:1px solid #232A33;}'
+            'QFrame{background:%s;}'
             'QLabel{color:#9AA7B7;font-size:11px;}'
             'QCheckBox{color:#B9C6D6;font-size:11px;spacing:6px;}'
             'QComboBox,QSpinBox,QDoubleSpinBox{background:#1B2029;color:#D6DEE9;'
@@ -941,15 +1046,24 @@ class SettingsPanel(QtWidgets.QFrame):
         self.sp_roi_size.setDecimals(1)
         self.sp_roi_size.setSuffix(' m')
         self.sp_roi_size.setValue(float(cfg['roi_size']))
-        self.sp_roi_size.setToolTip('圆形 = 半径；方形 = 边长；扇形 = 半径')
+        self.sp_roi_size.setToolTip('圆形/扇环 = 外半径；方形 = 边长；扇形 = 半径')
         self._lb_roi_size = row('尺寸', self.sp_roi_size).itemAt(0).widget()
+
+        self.sp_roi_inner = QtWidgets.QDoubleSpinBox()
+        self.sp_roi_inner.setRange(0.0, 15.0)
+        self.sp_roi_inner.setSingleStep(0.5)
+        self.sp_roi_inner.setDecimals(1)
+        self.sp_roi_inner.setSuffix(' m')
+        self.sp_roi_inner.setValue(float(cfg['roi_inner']))
+        self.sp_roi_inner.setToolTip('内半径（最近的环）：0 = 实心；圆形设内径即圆环，扇环即内外两环之间')
+        row('内径', self.sp_roi_inner)
 
         self.sp_roi_span = QtWidgets.QSpinBox()
         self.sp_roi_span.setRange(10, 360)
         self.sp_roi_span.setSingleStep(5)
         self.sp_roi_span.setSuffix(' °')
         self.sp_roi_span.setValue(int(cfg['roi_span']))
-        self.sp_roi_span.setToolTip('扇形总张角，例如 60° 表示正方向左右各 30°')
+        self.sp_roi_span.setToolTip('扇形 / 扇环的总张角，例如 60° 表示正方向左右各 30°')
         row('张角', self.sp_roi_span)
 
         self.sp_roi_dir = QtWidgets.QSpinBox()
@@ -957,7 +1071,7 @@ class SettingsPanel(QtWidgets.QFrame):
         self.sp_roi_dir.setSingleStep(5)
         self.sp_roi_dir.setSuffix(' °')
         self.sp_roi_dir.setValue(int(cfg['roi_dir']))
-        self.sp_roi_dir.setToolTip('扇形中心方向，0° 为雷达正前方（画布正上方）')
+        self.sp_roi_dir.setToolTip('扇形 / 扇环的中心方向，0° 为雷达正前方（画布正上方）')
         row('正方向', self.sp_roi_dir)
 
         self.sp_roi_dx = QtWidgets.QDoubleSpinBox()
@@ -1011,6 +1125,7 @@ class SettingsPanel(QtWidgets.QFrame):
         self.chk_grid.toggled.connect(self._apply)
         self.cb_roi.currentIndexChanged.connect(self._apply)
         self.sp_roi_size.valueChanged.connect(self._apply)
+        self.sp_roi_inner.valueChanged.connect(self._apply)
         self.sp_roi_span.valueChanged.connect(self._apply)
         self.sp_roi_dir.valueChanged.connect(self._apply)
         self.sp_roi_dx.valueChanged.connect(self._apply)
@@ -1018,14 +1133,17 @@ class SettingsPanel(QtWidgets.QFrame):
         self._sync_roi()
 
     def _sync_roi(self):
-        """按形状启用/禁用尺寸与角度控件，并切换尺寸的行标题。"""
+        """按形状启用/禁用各参数，并切换尺寸行的标题。"""
         i = self.cb_roi.currentIndex()
+        # 0 不过滤 1 圆形 2 方形 3 扇形 4 扇环
         self.sp_roi_size.setEnabled(i != 0)
-        self.sp_roi_span.setEnabled(i == 3)
-        self.sp_roi_dir.setEnabled(i == 3)
-        self.sp_roi_dx.setEnabled(i in (1, 2))      # 圆形 / 方形支持中心偏移
+        self.sp_roi_inner.setEnabled(i in (1, 4))       # 只有圆形 / 扇环有内径
+        self.sp_roi_span.setEnabled(i in (3, 4))
+        self.sp_roi_dir.setEnabled(i in (3, 4))
+        self.sp_roi_dx.setEnabled(i in (1, 2))          # 圆形 / 方形支持中心偏移
         self.sp_roi_dy.setEnabled(i in (1, 2))
-        self._lb_roi_size.setText({0: '尺寸', 1: '半径', 2: '边长', 3: '半径'}[i])
+        self._lb_roi_size.setText(
+            {0: '尺寸', 1: '半径', 2: '边长', 3: '半径', 4: '外径'}[i])
 
     def _apply(self, *_):
         c = self.cfg
@@ -1042,6 +1160,14 @@ class SettingsPanel(QtWidgets.QFrame):
         c['show_grid'] = self.chk_grid.isChecked()
         c['roi_shape'] = ROI_KEYS[self.cb_roi.currentIndex()]
         c['roi_size'] = self.sp_roi_size.value()
+        # 内径不能 ≥ 外径，否则区域是空的：自动把外径顶上去
+        inner = self.sp_roi_inner.value()
+        if c['roi_shape'] in ('circle', 'ring') and inner >= c['roi_size']:
+            bigger = min(15.0, inner + 0.5)
+            if bigger > c['roi_size']:
+                self.sp_roi_size.setValue(bigger)   # 会再触发一次 _apply
+                return
+        c['roi_inner'] = inner
         c['roi_span'] = float(self.sp_roi_span.value())
         c['roi_dir'] = float(self.sp_roi_dir.value())
         c['roi_dx'] = self.sp_roi_dx.value()
@@ -1058,7 +1184,7 @@ class MainWindow(QtWidgets.QMainWindow):
         super(MainWindow, self).__init__()
         self.setWindowTitle('%s  ·  LD19 激光雷达' % APP_NAME)
         self.setWindowIcon(self._icon())
-        self.resize(1280, 860)
+        self.resize(*self._fit_size(1280, 860))
 
         self.settings = QSettings(ORG_NAME, APP_NAME)
         # 配置版本：v2 起默认量程改为固定 12 m（旧版默认"自动"会让轴抖动）
@@ -1086,6 +1212,7 @@ class MainWindow(QtWidgets.QMainWindow):
             'roi_dir': float(self.settings.value('roi_dir', 0)),
             'roi_dx': float(self.settings.value('roi_dx', 0.0)),
             'roi_dy': float(self.settings.value('roi_dy', 0.0)),
+            'roi_inner': float(self.settings.value('roi_inner', 0.0)),
             'baud': str(self.settings.value('baud', DEF_BAUD)),
             'port': str(self.settings.value('port', '')),
         }
@@ -1100,6 +1227,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timer.start(33)
 
     # ---- 界面
+    @staticmethod
+    def _fit_size(w, h):
+        """按屏幕可用区域收窄初始窗口（小屏 / Orange Pi 板载 1024×600 也能放下）。"""
+        scr = QtWidgets.QApplication.primaryScreen()
+        if scr is None:
+            return w, h
+        av = scr.availableGeometry()
+        return max(640, min(w, int(av.width() * 0.96))), \
+               max(480, min(h, int(av.height() * 0.94)))
+
     @staticmethod
     def _icon():
         """运行时绘制雷达图标，避免额外资源文件。"""
@@ -1179,7 +1316,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_help.setToolTip('使用说明')
 
         # 符号字体，避免字形缺失显示成方块
-        sym = QtGui.QFont('Segoe UI Symbol', 13)
+        sym = sym_font(13)
         for b in (self.btn_refresh, self.btn_fit, self.btn_set, self.btn_help):
             b.setFont(sym)
 
@@ -1200,9 +1337,6 @@ class MainWindow(QtWidgets.QMainWindow):
         bl.addWidget(self.btn_set)
         bl.addWidget(self.btn_help)
         bl.addStretch(1)
-        ver = QtWidgets.QLabel(APP_VER)
-        ver.setObjectName('ver')
-        bl.addWidget(ver)
         root.addWidget(bar)
 
         # ---- 中间：画布 + 设置面板
@@ -1211,8 +1345,24 @@ class MainWindow(QtWidgets.QMainWindow):
         mid.setSpacing(0)
         self.view = RadarView(self.state, self.cfg)
         self.panel = SettingsPanel(self.cfg, self.view)
+        # 小屏幕（Orange Pi 常见 1024×600）上参数面板放不下，用滚动区兜住
+        self.panel_host = QtWidgets.QScrollArea()
+        self.panel_host.setWidget(self.panel)
+        self.panel_host.setWidgetResizable(True)
+        self.panel_host.setFixedWidth(234)
+        self.panel_host.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.panel_host.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.panel_host.setStyleSheet(
+            'QScrollArea{background:%s;border:0;border-left:1px solid #232A33;}'
+            'QScrollBar:vertical{background:%s;width:8px;margin:0;}'
+            'QScrollBar::handle:vertical{background:#3D4A5A;border-radius:4px;'
+            'min-height:26px;}'
+            'QScrollBar::handle:vertical:hover{background:#3A4756;}'
+            'QScrollBar::add-line,QScrollBar::sub-line{height:0;border:0;}'
+            'QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}'
+            % (C_PANEL.name(), C_PANEL.name()))
         mid.addWidget(self.view, 1)
-        mid.addWidget(self.panel)
+        mid.addWidget(self.panel_host)
         root.addLayout(mid, 1)
 
         self.setCentralWidget(central)
@@ -1221,11 +1371,15 @@ class MainWindow(QtWidgets.QMainWindow):
         sb = self.statusBar()
         self.lb_status = QtWidgets.QLabel('未连接')
         sb.addWidget(self.lb_status)
-        sb.addPermanentWidget(QtWidgets.QLabel(
-            '滚轮缩放 · 左键拖动 · 双击复位 · 右键菜单'))
+        self.lb_hint = QtWidgets.QLabel('滚轮缩放 · 左键拖动 · 双击复位 · 右键菜单')
+        sb.addPermanentWidget(self.lb_hint)
+        ver = QtWidgets.QLabel(APP_VER)
+        ver.setObjectName('ver')
+        ver.setStyleSheet('color:#4C5766;font-size:11px;padding-left:10px;')
+        sb.addPermanentWidget(ver)
 
         self.btn_fit.clicked.connect(self.view.reset_view)
-        self.btn_set.toggled.connect(self.panel.setVisible)
+        self.btn_set.toggled.connect(self.panel_host.setVisible)
         self.btn_help.clicked.connect(self.show_help)
         self.panel.btn_shot.clicked.connect(self.save_shot)
         self.panel.btn_csv.clicked.connect(self.export_csv)
@@ -1260,10 +1414,20 @@ class MainWindow(QtWidgets.QMainWindow):
             QStatusBar QLabel { color:#68758A; font-size:11px; }
         """)
 
+    def resizeEvent(self, ev):
+        super(MainWindow, self).resizeEvent(ev)
+        # 窄屏直接隐藏底部操作提示，保证版本号不被挤出窗口
+        if getattr(self, 'lb_hint', None) is not None:
+            self.lb_hint.setVisible(self.width() >= 1120)
+
     def _restore_geometry(self):
         g = self.settings.value('geometry')
         if g is not None:
             self.restoreGeometry(g)
+            # 记住的窗口可能比当前屏幕还大（换机 / 换分辨率），收一下
+            mw, mh = self._fit_size(self.width(), self.height())
+            if self.width() > mw or self.height() > mh:
+                self.resize(mw, mh)
 
     def closeEvent(self, ev):
         self.settings.setValue('geometry', self.saveGeometry())
@@ -1274,7 +1438,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       ('show_sweep', 'sweep'), ('show_legend', 'legend'),
                       ('roi_shape', 'roi_shape'), ('roi_size', 'roi_size'),
                       ('roi_span', 'roi_span'), ('roi_dir', 'roi_dir'),
-                      ('roi_dx', 'roi_dx'), ('roi_dy', 'roi_dy'),
+                      ('roi_dx', 'roi_dx'), ('roi_dy', 'roi_dy'), ('roi_inner', 'roi_inner'),
                       ('port', 'port'), ('baud', 'baud')):
             self.settings.setValue(sk, self.cfg[k])
         self.stop_capture()
@@ -1285,13 +1449,21 @@ class MainWindow(QtWidgets.QMainWindow):
         cur = self.cfg.get('port') or self.cb_port.currentData()
         self.cb_port.clear()
         ports = list(serial.tools.list_ports.comports())
+        auto = ''
         for p in ports:
             self.cb_port.addItem('%s' % p.device, p.device)
             self.cb_port.setItemData(self.cb_port.count() - 1,
                                      p.description, Qt.ToolTipRole)
+            if not auto and is_cp210x(p):
+                auto = p.device
         if not ports:
             self.cb_port.addItem('未发现串口', '')
+        # 优先用上次的端口；找不到就自动挑 CP210x（Linux 下插拔后 ttyUSB 号会变）
         idx = self.cb_port.findData(cur) if cur else -1
+        if idx < 0 and auto:
+            idx = self.cb_port.findData(auto)
+            if idx >= 0:
+                self.lb_status.setText('已自动选中雷达串口 %s' % auto)
         if idx >= 0:
             self.cb_port.setCurrentIndex(idx)
 
@@ -1336,7 +1508,15 @@ class MainWindow(QtWidgets.QMainWindow):
             self.stop_capture()
 
     def _on_fail(self, msg):
-        self.lb_status.setText(msg)
+        low = msg.lower()
+        if 'permission' in low or 'denied' in low or 'errno 13' in low:
+            msg += ('\n\nLinux 权限问题：把当前用户加入 dialout 组\n'
+                    '  sudo usermod -aG dialout $USER\n'
+                    '然后重新登录（或 reboot）再试。\n'
+                    '临时应急：sudo chmod 666 /dev/ttyUSB0')
+        elif 'no such file' in low or 'could not open port' in low and 'errno 2' in low:
+            msg += '\n\n端口不存在，请确认雷达已插好：ls /dev/ttyUSB*'
+        self.lb_status.setText(msg.split('\n')[0])
         QtWidgets.QMessageBox.warning(self, '串口错误', msg)
         self.stop_capture()
 
@@ -1412,7 +1592,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lb_status.setText('已导出 %d 点（共 %d 点）：%s' % (kept, len(pts), fn))
 
     def _stamp(self, ext, prefix):
-        return os.path.join(os.path.expanduser('~'), 'Desktop',
+        return os.path.join(user_dir(),
                             '%s%s.%s' % (prefix, time.strftime('%Y%m%d_%H%M%S'), ext))
 
     # ---- 帮助
@@ -1420,8 +1600,9 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.information(
             self, '使用说明',
             '<b>LD19 激光雷达上位机</b><br><br>'
-            '1. 确认 CP210x 驱动已安装，雷达 USB 插入后能在「串口」中看到 COMx。<br>'
-            '2. 选择串口，波特率保持 <b>230400</b>（LD19 出厂设置）。<br>'
+            '1. 雷达 USB 插入后，在「串口」里选对应端口'
+            '（Windows 为 COMx，Linux 为 /dev/ttyUSBx）。<br>'
+            '2. 波特率保持 <b>230400</b>（LD19 出厂设置）。<br>'
             '3. 点击「开始」即可看到实时点云。<br><br>'
             '<b>鼠标操作</b>：滚轮缩放 · 左键拖动平移 · 双击复位<br>'
             '<b>快捷键</b>：Space 开始/停止 · F11 全屏<br>'
@@ -1431,6 +1612,8 @@ class MainWindow(QtWidgets.QMainWindow):
             '　· 圆形/方形可用<b>偏移X / 偏移Y</b>把区域中心挪到雷达以外的地方<br>'
             '　　（X+ 向右，Y+ 向正前方，范围 ±15 m）<br>'
             '　· 扇形：填<b>半径 + 张角 + 正方向</b>，正方向 0° 即雷达正前方<br>'
+            '　· 扇环：在扇形基础上再填<b>内径</b>，只保留内外两环之间的点<br>'
+            '　　（同理圆形填内径即<b>圆环</b>；内径 0 = 实心）<br>'
             '　· 区域按显示坐标计算，所以会跟随「零位偏移 / 左右镜像」<br>'
             '　· 导出 CSV 与保存截图都只包含区域内数据<br>'
             '<b>校验说明</b>：本机固件的第 47 字节并非 LD06 的 CRC8(0x4D/0xD8)，'
@@ -1444,17 +1627,30 @@ def main():
     QtWidgets.QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     app = QtWidgets.QApplication(sys.argv)
     app.setStyle('Fusion')
-    app.setFont(QtGui.QFont('Microsoft YaHei', 9))
+    app.setFont(ui_font(9))
 
     # 自检模式：--selftest <port> <seconds> <out.png>
+    # 指定端口：--port /dev/ttyUSB0（Linux）或 COM24（Windows）
     args = sys.argv[1:]
     win = MainWindow()
+    if '--port' in args:
+        try:
+            wanted = args[args.index('--port') + 1]
+        except IndexError:
+            wanted = ''
+        if wanted:
+            idx = win.cb_port.findData(wanted)
+            if idx < 0:
+                win.cb_port.addItem(wanted, wanted)
+                idx = win.cb_port.count() - 1
+            win.cb_port.setCurrentIndex(idx)
+            win.cfg['port'] = wanted
     if args and args[0] == '--selftest':
         port = args[1] if len(args) > 1 else 'COM24'
         secs = float(args[2]) if len(args) > 2 else 3.0
         out = args[3] if len(args) > 3 else 'selftest.png'
         win.setWindowState(Qt.WindowNoState)   # 自检固定尺寸，不受记忆的窗口状态影响
-        win.resize(1280, 860)
+        win.resize(*win._fit_size(1280, 860))
         win.show()
         idx = win.cb_port.findData(port)
         if idx >= 0:
