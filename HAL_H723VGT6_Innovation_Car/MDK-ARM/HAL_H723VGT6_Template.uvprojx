@@ -940,6 +940,16 @@
               <FilePath>.\USER\src\Debug.c</FilePath>
             </File>
             <File>
+              <FileName>Arm.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\USER\src\Arm.c</FilePath>
+            </File>
+            <File>
+              <FileName>Task.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\USER\src\Task.c</FilePath>
+            </File>
+            <File>
               <FileName>Link.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\USER\src\Link.c</FilePath>

@@ -12,6 +12,7 @@
  *       此时继续发 Y 是自愈所需，安全由 H723 400ms 看门狗兜底。
  ******************************************************************************/
 #include "mcu_link.h"
+#include "qr_scan.h"
 #include "link_config.h"
 #include "mcu_cmd.h"
 #include "frame.h"
@@ -236,6 +237,23 @@ void Link_RequestEnable(void)
 }
 
 /* ---------- 回传机械臂状态给 H723（供调试口查询） ---------- */
+
+/* 从 g_qr_code 里取第 idx 组(0..3)的三位数字, 没有就返回 0 */
+static int32_t s_qr_group(uint8_t idx)
+{
+    uint8_t i = (uint8_t)(idx * 4u);
+    int32_t v = 0;
+    uint8_t k;
+    if (g_qr_code[i] == 0) return 0;
+    for (k = 0; k < 3u; k++)
+    {
+        char c = g_qr_code[i + k];
+        if (c < '0' || c > '9') return 0;
+        v = v * 10 + (c - '0');
+    }
+    return v;
+}
+
 void Link_SendStatus(int32_t apos, int32_t bpos, int32_t ytgt, int32_t yact,
                      int32_t trun, int32_t yman, int32_t step,
                      int32_t dx, int32_t dy, int32_t kcode, int32_t lost)
@@ -256,7 +274,12 @@ void Link_SendStatus(int32_t apos, int32_t bpos, int32_t ytgt, int32_t yact,
     p = i2s(p, dx);   *p++ = ',';
     p = i2s(p, dy);   *p++ = ',';
     p = i2s(p, kcode);*p++ = ',';
-    p = i2s(p, lost);
+    p = i2s(p, lost);  *p++ = ',';
+    /* 任务码 4 组(3 位十进制), 让 H723 也能知道颜色/环号 */
+    p = i2s(p, s_qr_group(0)); *p++ = ',';
+    p = i2s(p, s_qr_group(1)); *p++ = ',';
+    p = i2s(p, s_qr_group(2)); *p++ = ',';
+    p = i2s(p, s_qr_group(3));
     *p++ = '>';
     *p++ = '>';
     *p   = 0;

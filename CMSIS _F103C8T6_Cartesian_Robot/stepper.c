@@ -101,6 +101,7 @@ static void pin_out_init(GPIO_TypeDef *port, uint8_t pin)
         port->CRH &= ~(0xFU << ((pin - 8) * 4));
         port->CRH |=  (0x3U << ((pin - 8) * 4));
     }
+		
 }
 
 static void pin_write(GPIO_TypeDef *port, uint8_t pin, uint8_t level)

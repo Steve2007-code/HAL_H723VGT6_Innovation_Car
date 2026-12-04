@@ -67,8 +67,10 @@ uint8_t Vision_Poll(VisionFrame_t *f)
         if (*p++ != ',' || *p++ != 'Y' || *p++ != ',') continue;
         if (!parse_i(&p, &vy) || *p != 0) continue;
 
-        f->dx = (int16_t)vx;
-        f->dy = (int16_t)vy;
+        /* 2026-12-04: 摄像头方向与机械臂相反, 这里统一反号
+           向上游代码(Track_Update / YawTrack_Update / S 帧)拿到的都已是反号后的值 */
+        f->dx = (int16_t)(-(int16_t)vx);
+        f->dy = (int16_t)(-(int16_t)vy);
         f->valid = (vx != LOST_SENTINEL && vy != LOST_SENTINEL);
         f->stamp_ms = g_ms;
         g_last_frame_ms = g_ms;

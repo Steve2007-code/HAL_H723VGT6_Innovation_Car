@@ -35,6 +35,7 @@
 #include "Nav.h"
 #include "Debug.h"
 #include "Link.h"
+#include "Task.h"
 
 /* USER CODE END Includes */
 
@@ -187,6 +188,7 @@ int main(void)
 
 	/* 板间链路放到所有阻塞初始化之后: 避免上电 1.4s 内 UART7 环形缓冲被 Y 帧冲爆 */
 	Link_Init();
+	Task_Init();
 
 	printf("\r\n# 工创小车底盘就绪, 输入 ? 看命令\r\n");
   /* USER CODE END 2 */
@@ -199,6 +201,7 @@ int main(void)
 		Debug_Task();
 		Link_Poll();
 		Nav_RoutePoll();      /* 内置路线: 到点后自动推进下一点 */
+		Task_Poll();           /* 到站任务: 停车 -> 机械臂 -> 放行 */
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

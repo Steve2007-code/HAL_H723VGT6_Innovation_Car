@@ -30,6 +30,7 @@
 #include "lcd.h"
 #include "auto_place.h"
 #include "auto_pickup.h"
+#include "auto_ring.h"
 
 /* 舵机两个工位角度（实测） */
 #define SERVO_ANGLE_CLOSE   50.0f    /* 闭合 */
@@ -159,6 +160,7 @@ int main(void)
     Track_Init();
     Link_Init(LINK_UART_BAUD);
     YawTrack_Init();
+    AutoRing_Init();
 
     Stepper_Enable(AXIS_A, 1);
     Stepper_Enable(AXIS_B, 1);          /* B 轴给保持力矩，不参与跟随 */
@@ -178,8 +180,26 @@ int main(void)
         }
     }
 
-    Stepper_MoveTo(AXIS_A, 1000, 12000, 250);   /* A 轴伸到 1000 并停住 */
-    YawTrack_SetManual(-2007, 1500);            /* yaw 转到 -115 度; 速度 6000->1500 让起步柔和不冲 */
+    Stepper_MoveTo(AXIS_A, 4000, 12000, 250);   /* A 先伸到 4000, 给 yaw 让位 */
+    YawTrack_SetManual(-2007, 1500);
+    {
+        uint16_t g2 = 0;
+        while (g2 < 300)
+        {
+            int32_t d;
+            /* 关键: yaw 目标要靠 YawTrack_Update + Link_TxTick 才发得出去,
+               所以等待循环里必须把这两个一起泵, 否则 yaw 不会动 */
+            Link_PollRx();
+            YawTrack_Update(Track_GetDx(), Track_GetDy(), Track_GetValid());
+            Link_TxTick();
+            d = Link_GetYawPos() - (-2007);
+            if (d < 0) d = -d;
+            if (!Link_IsLost() && d < 20) break;
+            delay_ms(10);
+            g2++;
+        }
+    }
+    Stepper_MoveTo(AXIS_A, 1000, 12000, 250);   /* ⑤ 再收回到 1000(待机) */
 
     /* 不调用 Stepper_TrackOn(TRACK_AXIS, 1)：A 轴保持位置控制，不会被视觉 PID 拉走。
        需要恢复视觉跟随时发 <<M T 1>>。 */
@@ -196,7 +216,12 @@ int main(void)
             YawTrack_Update(Track_GetDx(), Track_GetDy(), Track_GetValid());
                                         /* 3) yaw 极角闭环 + 更新 yaw 目标角 */
             Link_TxTick();              /* 3)+4) 取 yaw 目标 + 组包投递 TX 缓冲 */
+            {   /* 80ms 周期上报状态: 让 H723 看得到流程 step 变化 */
+                static uint8_t s_st_tick = 0;
+                if (++s_st_tick >= 8u) { s_st_tick = 0; Cmd_SendStatus(); }
+            }
             AutoPlace_Tick();           /* 自动放料流程状态机（<<M P>> 启动） */
+            AutoRing_Tick();            /* 霍夫圆状态机 10ms */
             AutoPickup_Tick();          /* 任务码夹取流程状态机（<<M C>> 启动） */
             Servo_Tick();               /* 舵机 20ms 帧同步推进（内部 2 分频） */
             page_tick();                /* 屏幕页面：任务码显示 5 秒后转统计页 */

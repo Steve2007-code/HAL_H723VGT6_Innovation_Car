@@ -95,6 +95,11 @@ void    Nav_PrintInfo(void);
 /* 2026-12-01: <<F 0/1>> 1=不用横移纠偏(默认), 改成航向切回线 */
 void    Nav_SetNoStrafe(uint8_t on);
 uint8_t Nav_GetNoStrafe(void);
+uint8_t Nav_DestIsTask(void);
+/* 2026-12-03: 到站任务联动 */
+void    Nav_HoldPause(uint8_t on);   /* 1=原地保持, 0=放行 */
+void    Nav_TaskBusy(uint8_t on);    /* 1=任务执行中(抑制 why=8) */
+uint8_t Nav_TakeTaskEvent(uint8_t *n, uint8_t *wp, float *x, float *y);      /* 1 = 当前目的地是任务点 */
 void    Nav_SetBackoff(float mm);
 float   Nav_GetBackoff(void);
 void    Nav_SetRouteOffset(float dx, float dy);

@@ -1,5 +1,6 @@
 #include "Link.h"
 #include "DM_BLDC_Motor.h"
+#include "Nav.h"   /* g_nav_state / NAV_DONE */
 #include <string.h>
 
 /* ==================== 通用成帧层 (独立实例 s_link_h723) ==================== */
@@ -42,7 +43,7 @@ static uint32_t s_last_k3_ms = 0;
 static uint32_t s_last_k4_ms = 0;
 
 /* F103 回传的机械臂状态(S 帧)暂存: 协议层不下探 printf, 由 Debug_Task 取走打印 */
-static volatile int32_t s_arm[11];
+static volatile int32_t s_arm[16];
 static volatile uint8_t s_arm_new = 0;
 
 /* M 命令回执监测: 发出后超时未收到 S 帧 -> 查询类自动补发一次, 连续 3 次才告警 */
@@ -137,6 +138,11 @@ static void s_tx_pump(void)
         s_tx_rd = rd_bak;
     }
 }
+
+/* G73: 上电握手上电后每 500ms 补发 K,1，直到收到 F103 的 S 帧 */
+static uint8_t  s_boot_beat  = 0;
+static uint32_t s_beat_ms    = 0;
+static uint8_t  s_peer_seen  = 0;
 
 static void s_send_k(uint8_t code)
 {
@@ -277,7 +283,10 @@ void Link_Init(void)
     s_can_pending = 0; s_yaw_enabled = 0; s_link_lost = 0; s_first_poll = 1;
     s_last_y_ms = 0; s_last_can_ms = 0; s_last_a_ms = 0;
     s_last_k3_ms = 0; s_last_k4_ms = 0;
-    s_send_k(1);            /* 上电就绪, 只发一次, F103 不依赖它 */
+    s_send_k(1);
+    s_boot_beat = 1;        /* G73: 进心跳补发 */
+    s_beat_ms   = 0;
+    s_peer_seen = 0;            /* 上电就绪, 只发一次, F103 不依赖它 */
 }
 
 /* 取走"M 命令未回执"告警; 返回 1=确实发生过一次 */
@@ -291,7 +300,7 @@ uint8_t Link_TakeMiss(void)
 /* 取走一帧机械臂状态(取走即清标志); 返回 1=有新数据 */
 uint8_t Link_GetArmStat(int32_t *out, uint8_t max)
 {
-    uint8_t i, n = 11;
+    uint8_t i, n = 16;
 
     if (!s_arm_new) return 0;
     if (n > max) n = max;
@@ -320,8 +329,29 @@ void Link_Poll(void)
     char body[FR_BODY_SZ];
     uint32_t now = HAL_GetTick();
     char cmd;
-    int32_t v[14];               /* S 帧最多 11 字段(含 dx/dy/kcode/lost) */
+    int32_t v[20];               /* S 帧最多 11 字段(含 dx/dy/kcode/lost) */
     uint8_t nf;
+
+    /* G73: 收到 S 帧之前每 500ms 补发 K,1 */
+    if (s_boot_beat)
+    {
+        if (now - s_beat_ms >= 500u)
+        {
+            s_send_k(1);
+            s_beat_ms = now;
+        }
+        if (s_peer_seen) s_boot_beat = 0;
+    }
+
+    /* G75: 整条路线跑完 -> K,6 通知 F103 (用 g_nav_state 上升沿, 不新增全局量) */
+    {
+        static uint8_t s_done_seen = 0;
+        if (g_nav_state == NAV_DONE)
+        {
+            if (!s_done_seen) { s_done_seen = 1; s_send_k(6); }
+        }
+        else s_done_seen = 0;
+    }
 
     if (s_first_poll)
     {
@@ -333,7 +363,7 @@ void Link_Poll(void)
     /* 1) 取帧, 可循环处理粘包 */
     while (s_frame_poll(&s_link_h723, body, FR_BODY_SZ))
     {
-        nf = s_parse_cmd_ints(body, &cmd, v, 14);
+        nf = s_parse_cmd_ints(body, &cmd, v, 20);
         if (nf == 0)
         {
             if (now - s_last_k3_ms >= LINK_K_COOL_MS)
@@ -395,6 +425,7 @@ void Link_Poll(void)
         }
         else if (cmd == 'S' && nf >= 4)
         {
+            s_peer_seen = 1;   /* G73: F103 在线 */
             /* F103 回传机械臂状态: <<S,apos,bpos,ytgt,yact,trun,yman>> */
             /* 只暂存, 打印交给 Debug_Task (协议层不依赖 printf) */
             s_arm[0] = v[0];                                  /* apos */
@@ -408,6 +439,11 @@ void Link_Poll(void)
             s_arm[8] = (nf >= 9u)  ? v[8]  : -9999;  /* 视觉 dy */
             s_arm[9] = (nf >= 10u) ? v[9]  : -1;     /* F103 记录的 K 码 */
             s_arm[10]= (nf >= 11u) ? v[10] : -1;     /* F103 的断链标志 */
+            s_arm[11]= (nf >= 12u) ? v[11] : 0;      /* 任务码 第1组 */
+            s_arm[12]= (nf >= 13u) ? v[12] : 0;      /* 第2组 */
+            s_arm[13]= (nf >= 14u) ? v[13] : 0;      /* 第3组 */
+            s_arm[14]= (nf >= 15u) ? v[14] : 0;      /* 第4组 */
+            s_arm[15]= 0;
             s_arm_new = 1;
             s_m_wait  = 0;                          /* 收到回执 */
             s_m_miss  = 0;

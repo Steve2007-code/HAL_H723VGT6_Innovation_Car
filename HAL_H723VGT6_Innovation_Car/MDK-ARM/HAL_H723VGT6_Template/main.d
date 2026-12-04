@@ -57,3 +57,5 @@ hal_h723vgt6_template\main.o: ./USER/inc/Attitude.h
 hal_h723vgt6_template\main.o: ./USER/inc/Nav.h
 hal_h723vgt6_template\main.o: ./USER/inc/Debug.h
 hal_h723vgt6_template\main.o: ./USER/inc/Link.h
+hal_h723vgt6_template\main.o: ./USER/inc/Task.h
+hal_h723vgt6_template\main.o: ./USER/inc/Arm.h

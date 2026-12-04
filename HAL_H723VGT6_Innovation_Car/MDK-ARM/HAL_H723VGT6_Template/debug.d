@@ -46,6 +46,8 @@ hal_h723vgt6_template\debug.o: ../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal
 hal_h723vgt6_template\debug.o: ./USER/inc/Chassis.h
 hal_h723vgt6_template\debug.o: ./USER/inc/Attitude.h
 hal_h723vgt6_template\debug.o: ./USER/inc/Nav.h
+hal_h723vgt6_template\debug.o: ./USER/inc/Task.h
+hal_h723vgt6_template\debug.o: ./USER/inc/Arm.h
 hal_h723vgt6_template\debug.o: ./USER/inc/AStar.h
 hal_h723vgt6_template\debug.o: ./USER/inc/Time.h
 hal_h723vgt6_template\debug.o: ./USER/inc/2812LED.h

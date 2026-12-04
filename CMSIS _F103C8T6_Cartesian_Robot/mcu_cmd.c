@@ -22,11 +22,15 @@
 #include "link_config.h"
 #include "auto_place.h"
 #include "auto_pickup.h"
+#include "auto_ring.h"
+#include "vision.h"
 
 #define CMD_MAX_VALS    3
-#define CMD_PPS_DEF     3000        /* 未指定速度时的默认 pps */
-#define CMD_PPS_MAX     12000       /* 与 stepper.c 的 MAX_PPS 保持一致 */
-#define CMD_ACCEL_MS    300
+#define CMD_PPS_DEF     3000        /* 通用默认(仅其它指令用) */
+#define CMD_A_PPS       24000       /* A 轴默认 pps = AutoPickup 的 PU_A_PPS */
+#define CMD_B_PPS       24000       /* B 轴默认 pps = AutoPickup 的 PU_B_PPS */        /* 未指定速度时的默认 pps */
+#define CMD_PPS_MAX     24000       /* 允许到 24000 (= AutoPickup 的 B 速度) */       /* 与 stepper.c 的 MAX_PPS 保持一致 */
+#define CMD_ACCEL_MS    250        /* = PU_ACCEL_MS */
 
 /* 舵机两个工位（与 main.c 一致） */
 #define CMD_GRIP_CLOSE  50.0f   /* 状态 0: 闭合 */
@@ -74,7 +78,7 @@ static uint8_t cmd_parse(const char *body, char *cmd, int32_t *v, uint8_t *nv)
 
 static uint16_t cmd_pps(int32_t v)
 {
-    if (v <= 0)                   return CMD_PPS_DEF;
+    if (v <= 0)                   return CMD_A_PPS;   /* 0 = 用默认 12000 */
     if (v > (int32_t)CMD_PPS_MAX) return (uint16_t)CMD_PPS_MAX;
     return (uint16_t)v;
 }
@@ -105,18 +109,36 @@ static void cmd_report(void)
 /* 子命令执行：USART3 字符命令与板间 M 帧共用这一套。
    sub: 1=A轴位置 2=B轴位置 3=yaw目标角 4=A轴跟随开关
         5=yaw回视觉 6=夹爪 7=补光 9=查询(回 S 帧)  */
+/* 状态帧: Cmd_ExecSub 里每条 M 指令后调用一次; 主循环也会每 80ms 调一次。
+   只靠指令后那一帧的话, 流程(AutoPickup/AutoPlace/AutoRing)跑起来期间 H723
+   看不到 step 变化, 只能等超时 —— 这是 <<R Stop3>> 报 err=1 的原因。 */
+void Cmd_SendStatus(void)
+{
+    int32_t step_now = 0;
+
+    if (AutoPickup_IsRunning())      step_now = (int32_t)AutoPickup_GetStep();
+    else if (AutoPlace_IsRunning())  step_now = (int32_t)AutoPlace_GetStep();
+    else if (AutoRing_IsRunning())   step_now = 100 + (int32_t)AutoRing_GetStep();
+
+    Link_SendStatus(Stepper_GetPos(AXIS_A), Stepper_GetPos(AXIS_B),
+                    YawTrack_GetTargetMrad(), Link_GetYawPos(),
+                    (int32_t)Track_GetRun(), (int32_t)YawTrack_IsManual(),
+                    step_now,
+                    (int32_t)Track_GetDx(), (int32_t)Track_GetDy(),
+                    (int32_t)Link_GetKCode(), (int32_t)Link_IsLost());
+}
+
 void Cmd_ExecSub(int32_t sub, const int32_t *v, uint8_t n)
 {
     uint16_t pps;
 
     if (n > 0 && v == 0) return;
 
-    /* 手动单轴命令优先：任何 A/B/Y/T/H/G/L 指令都先中止两个自动流程 */
-    if (sub >= 1 && sub <= 7)
-    {
-        AutoPlace_Stop();
-        AutoPickup_Stop();
-    }
+    /* 同一时刻只允许一条流程在跑: 任何新指令都先停掉不是自己的流程,
+       否则圆流程的视觉跟随会和 AutoPickup 抢 A/Yaw 导致步进卡住 */
+    if (sub != 12)                                AutoPickup_Stop();
+    if (sub != 8 && sub != 11)                    AutoPlace_Stop();
+    if (sub != 15 && sub != 16 && sub != 17)      AutoRing_Stop();
 
     switch (sub) {
 
@@ -192,6 +214,38 @@ void Cmd_ExecSub(int32_t sub, const int32_t *v, uint8_t n)
         AutoPickup_VisionTest((uint8_t)v[0]);
         break;
 
+    /* ---- 2026-12-03: 霍夫圆(由 auto_ring.c 处理) ---- */
+    case 15:                                    /* 对准第 N 号圆 + 记录位姿 */
+        if (n < 1) return;
+        AutoRing_Start((uint8_t)v[0]);
+        break;
+
+    case 16:                                    /* 去记录位姿 + 放料 */
+        if (n < 1) return;
+        AutoRing_Goto((uint8_t)v[0]);
+        break;
+
+    case 17:                                    /* 去记录位姿 + 取料 */
+        if (n < 1) return;
+        AutoRing_Pick((uint8_t)v[0]);
+        break;
+
+    case 20:                                    /* 设置 AutoPickup 用第几批颜色(1/2) */
+        if (n >= 1) AutoPickup_SetGroup((uint8_t)v[0]);
+        break;
+
+    case 19:                                    /* 只切相机模式: <<ring N>>, 不动轴 */
+        if (n < 1) { Vision_SendStr("<<ring 0>>"); break; }
+        if (v[0] <= 0) Vision_SendStr("<<ring 0>>");
+        else if (v[0] == 1) Vision_SendStr("<<ring 1>>");
+        else if (v[0] == 2) Vision_SendStr("<<ring 2>>");
+        else                Vision_SendStr("<<ring 3>>");
+        break;
+
+    case 18:                                    /* 清空圆位姿表 */
+        AutoRing_Clear();
+        break;
+
     case 14:                                    /* 强制重新使能 4340(yaw 不动时恢复) */
         Link_RequestEnable();
         break;
@@ -204,20 +258,7 @@ void Cmd_ExecSub(int32_t sub, const int32_t *v, uint8_t n)
        H723 侧一旦打印出 # ARM ... 就证明 F103 真的收到了这条命令并走完了分支。
        step 取"当前正在跑的那个流程"的步号(之前只取 AutoPlace, 导致 <<M C>> 运行时
        step 恒为 0, 看不出夹取流程的进度)。dx/dy 是视觉最新一帧的像素误差。 */
-    if (sub >= 1 && sub <= 14)
-    {
-        int32_t step_now = 0;
-
-        if (AutoPickup_IsRunning())      step_now = (int32_t)AutoPickup_GetStep();
-        else if (AutoPlace_IsRunning())  step_now = (int32_t)AutoPlace_GetStep();
-
-        Link_SendStatus(Stepper_GetPos(AXIS_A), Stepper_GetPos(AXIS_B),
-                        YawTrack_GetTargetMrad(), Link_GetYawPos(),
-                        (int32_t)Track_GetRun(), (int32_t)YawTrack_IsManual(),
-                        step_now,
-                        (int32_t)Track_GetDx(), (int32_t)Track_GetDy(),
-                        (int32_t)Link_GetKCode(), (int32_t)Link_IsLost());
-    }
+    if (sub >= 1 && sub <= 20) Cmd_SendStatus();
 }
 
 /* 字符命令入口（USART3 直连调试用）：<<A,pos,pps>> <<B,..>> <<Y,..>> ... */

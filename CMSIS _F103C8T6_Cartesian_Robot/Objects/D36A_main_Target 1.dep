@@ -1,6 +1,6 @@
 Dependencies for Project 'D36A_main', Target 'Target 1': (DO NOT MODIFY !)
 CompilerVersion: 5060960::V5.06 update 7 (build 960)::ARMCC
-F (.\stepper.c)(0x6B115B08)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\stepper.o --omf_browse .\objects\stepper.crf --depend .\objects\stepper.d)
+F (.\stepper.c)(0x6B11C4BB)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\stepper.o --omf_browse .\objects\stepper.crf --depend .\objects\stepper.d)
 I (stepper.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
 I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)
@@ -11,7 +11,7 @@ I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_compiler.h)(0x62
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_armcc.h)(0x626F4ADE)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\system_stm32f10x.h)(0x5825386C)
 I (track_config.h)(0x6B0DDCA5)
-F (.\main.c)(0x6B0DDCA5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\main.o --omf_browse .\objects\main.crf --depend .\objects\main.d)
+F (.\main.c)(0x6B11CB79)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\main.o --omf_browse .\objects\main.crf --depend .\objects\main.d)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
 I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\core_cm3.h)(0x626F4ADE)
@@ -32,8 +32,9 @@ I (servo.h)(0x6B0DDCA5)
 I (backlight.h)(0x6B0DDCA5)
 I (lcd.h)(0x6B0DDCA5)
 I (auto_place.h)(0x6B0DDCA5)
-I (auto_pickup.h)(0x6B0DDCA5)
-F (.\vision.c)(0x6B0DDCA5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\vision.o --omf_browse .\objects\vision.crf --depend .\objects\vision.d)
+I (auto_pickup.h)(0x6B120235)
+I (auto_ring.h)(0x6B11802B)
+F (.\vision.c)(0x6B11C3BB)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\vision.o --omf_browse .\objects\vision.crf --depend .\objects\vision.d)
 I (vision.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
 I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)
@@ -81,7 +82,7 @@ I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_version.h)(0x626
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_compiler.h)(0x626F4ADE)
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_armcc.h)(0x626F4ADE)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\system_stm32f10x.h)(0x5825386C)
-F (.\mcu_link.c)(0x6B0DDCA5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\mcu_link.o --omf_browse .\objects\mcu_link.crf --depend .\objects\mcu_link.d)
+F (.\mcu_link.c)(0x6B118733)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\mcu_link.o --omf_browse .\objects\mcu_link.crf --depend .\objects\mcu_link.d)
 I (mcu_link.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
 I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)
@@ -91,8 +92,9 @@ I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_version.h)(0x626
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_compiler.h)(0x626F4ADE)
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_armcc.h)(0x626F4ADE)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\system_stm32f10x.h)(0x5825386C)
+I (qr_scan.h)(0x6B0DDCA5)
 I (link_config.h)(0x6B0DDCA5)
-I (mcu_cmd.h)(0x6B0DDCA5)
+I (mcu_cmd.h)(0x6B11CB71)
 I (frame.h)(0x6B0DDCA5)
 I (track.h)(0x6B0DDCA5)
 F (.\yaw_track.c)(0x6B0DDCA5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\yaw_track.o --omf_browse .\objects\yaw_track.crf --depend .\objects\yaw_track.d)
@@ -149,9 +151,9 @@ I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_compiler.h)(0x62
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_armcc.h)(0x626F4ADE)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\system_stm32f10x.h)(0x5825386C)
 I (frame.h)(0x6B0DDCA5)
-I (mcu_cmd.h)(0x6B0DDCA5)
-F (.\mcu_cmd.c)(0x6B0DDCA5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\mcu_cmd.o --omf_browse .\objects\mcu_cmd.crf --depend .\objects\mcu_cmd.d)
-I (mcu_cmd.h)(0x6B0DDCA5)
+I (mcu_cmd.h)(0x6B11CB71)
+F (.\mcu_cmd.c)(0x6B120235)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\mcu_cmd.o --omf_browse .\objects\mcu_cmd.crf --depend .\objects\mcu_cmd.d)
+I (mcu_cmd.h)(0x6B11CB71)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
 I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\core_cm3.h)(0x626F4ADE)
@@ -170,8 +172,10 @@ I (servo.h)(0x6B0DDCA5)
 I (backlight.h)(0x6B0DDCA5)
 I (link_config.h)(0x6B0DDCA5)
 I (auto_place.h)(0x6B0DDCA5)
-I (auto_pickup.h)(0x6B0DDCA5)
-F (.\auto_place.c)(0x6B0DDCA5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\auto_place.o --omf_browse .\objects\auto_place.crf --depend .\objects\auto_place.d)
+I (auto_pickup.h)(0x6B120235)
+I (auto_ring.h)(0x6B11802B)
+I (vision.h)(0x6B0DDCA5)
+F (.\auto_place.c)(0x6B11A621)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\auto_place.o --omf_browse .\objects\auto_place.crf --depend .\objects\auto_place.d)
 I (auto_place.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
 I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)
@@ -187,8 +191,8 @@ I (track.h)(0x6B0DDCA5)
 I (yaw_track.h)(0x6B0DDCA5)
 I (mcu_link.h)(0x6B0DDCA5)
 I (link_config.h)(0x6B0DDCA5)
-F (.\auto_pickup.c)(0x6B0DDCA5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\auto_pickup.o --omf_browse .\objects\auto_pickup.crf --depend .\objects\auto_pickup.d)
-I (auto_pickup.h)(0x6B0DDCA5)
+F (.\auto_pickup.c)(0x6B120235)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\auto_pickup.o --omf_browse .\objects\auto_pickup.crf --depend .\objects\auto_pickup.d)
+I (auto_pickup.h)(0x6B120235)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
 I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\core_cm3.h)(0x626F4ADE)
@@ -207,6 +211,23 @@ I (vision.h)(0x6B0DDCA5)
 I (qr_scan.h)(0x6B0DDCA5)
 I (backlight.h)(0x6B0DDCA5)
 I (link_config.h)(0x6B0DDCA5)
+F (.\auto_ring.c)(0x6B11FDD5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\auto_ring.o --omf_browse .\objects\auto_ring.crf --depend .\objects\auto_ring.d)
+I (auto_ring.h)(0x6B11802B)
+I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
+I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)
+I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\core_cm3.h)(0x626F4ADE)
+I (D:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x6025237E)
+I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_version.h)(0x626F4ADE)
+I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_compiler.h)(0x626F4ADE)
+I (D:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include\cmsis_armcc.h)(0x626F4ADE)
+I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\system_stm32f10x.h)(0x5825386C)
+I (stepper.h)(0x6B0DDCA5)
+I (track.h)(0x6B0DDCA5)
+I (yaw_track.h)(0x6B0DDCA5)
+I (vision.h)(0x6B0DDCA5)
+I (servo.h)(0x6B0DDCA5)
+I (mcu_link.h)(0x6B0DDCA5)
+F (.\auto_ring.h)(0x6B11802B)()
 F (.\stepper.h)(0x6B0DDCA5)()
 F (.\track_config.h)(0x6B0DDCA5)()
 F (.\vision.h)(0x6B0DDCA5)()
@@ -221,9 +242,9 @@ F (.\backlight.h)(0x6B0DDCA5)()
 F (.\lcd.h)(0x6B0DDCA5)()
 F (.\cnfont.h)(0x6B0DDCA5)()
 F (.\qr_scan.h)(0x6B0DDCA5)()
-F (.\mcu_cmd.h)(0x6B0DDCA5)()
+F (.\mcu_cmd.h)(0x6B11CB71)()
 F (.\auto_place.h)(0x6B0DDCA5)()
-F (.\auto_pickup.h)(0x6B0DDCA5)()
+F (.\auto_pickup.h)(0x6B120235)()
 F (RTE/Device/STM32F103C8/RTE_Device.h)(0x6B0DDCA5)()
 F (RTE/Device/STM32F103C8/startup_stm32f10x_md.s)(0x6B0DDCA5)(--cpu Cortex-M3 -g --apcs=interwork -I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include--pd "__UVISION_VERSION SETA 539" --pd "_RTE_ SETA 1" --pd "STM32F10X_MD SETA 1" --pd "_RTE_ SETA 1"--list .\listings\startup_stm32f10x_md.lst --xref -o .\objects\startup_stm32f10x_md.o --depend .\objects\startup_stm32f10x_md.d)
 F (RTE/Device/STM32F103C8/system_stm32f10x.c)(0x6B0DDCA5)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\system_stm32f10x.o --omf_browse .\objects\system_stm32f10x.crf --depend .\objects\system_stm32f10x.d)

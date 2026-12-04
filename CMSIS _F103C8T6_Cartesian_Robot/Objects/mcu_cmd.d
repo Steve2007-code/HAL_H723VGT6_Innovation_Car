@@ -19,3 +19,5 @@
 .\objects\mcu_cmd.o: link_config.h
 .\objects\mcu_cmd.o: auto_place.h
 .\objects\mcu_cmd.o: auto_pickup.h
+.\objects\mcu_cmd.o: auto_ring.h
+.\objects\mcu_cmd.o: vision.h

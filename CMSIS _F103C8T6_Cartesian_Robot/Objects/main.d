@@ -20,3 +20,4 @@
 .\objects\main.o: lcd.h
 .\objects\main.o: auto_place.h
 .\objects\main.o: auto_pickup.h
+.\objects\main.o: auto_ring.h

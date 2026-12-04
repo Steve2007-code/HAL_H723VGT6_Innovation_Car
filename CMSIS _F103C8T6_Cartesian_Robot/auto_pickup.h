@@ -26,6 +26,8 @@
 #define PU_SLOT_NUM   3
 
 void     AutoPickup_Start(void);
+/* batch=1 -> 用任务码第1组颜色, batch=2 -> 用第3组 */
+void     AutoPickup_SetGroup(uint8_t batch);
 void     AutoPickup_Stop(void);
 void     AutoPickup_Tick(void);
 uint8_t  AutoPickup_IsRunning(void);

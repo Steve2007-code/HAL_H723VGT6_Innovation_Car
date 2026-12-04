@@ -5,6 +5,7 @@
 #include "Chassis.h"
 #include "Attitude.h"
 #include "Nav.h"
+#include "Task.h"
 #include "AStar.h"
 #include "Time.h"
 #include "UART_Data.h"
@@ -67,6 +68,9 @@ static uint8_t s_need_frame(char cmd)
     }
     return 0;
 }
+
+/* 1 = 下一条状态帧打印成 # ARM ... (只在发 M 命令后打印, 避免 80ms 周期上报刷屏) */
+static uint8_t s_arm_print = 0;
 
 static void s_help(void)
 {
@@ -446,8 +450,23 @@ static void s_exec(char *ln, uint8_t framed)
 
     case 'R':
     {
-        int on = s_atoi(&p);
-        Nav_RouteStart((uint8_t)(on > 0 ? on : 0));   /* 1/2 选路线, 0 停 */
+        char *q = p;
+        while (*q == ' ') q++;
+        /* <<R StopN>> : 不启动车, 只执行第 N 号任务点(远程调试/抱车测试) */
+        if ((q[0] == 'S' || q[0] == 's') && (q[1] == 't' || q[1] == 'T') &&
+            (q[2] == 'o' || q[2] == 'O') && (q[3] == 'p' || q[3] == 'P'))
+        {
+            char *r = q + 4;
+            int  sn = s_atoi(&r);
+            Task_RunStation((uint8_t)(sn > 0 ? sn : 0));
+            break;
+        }
+        {
+            int on = s_atoi(&p);
+            Nav_RouteStart((uint8_t)(on > 0 ? on : 0));
+            /* 发车后机械臂切到行驶避让位 A=4000 */
+            if (on > 0 && Nav_RouteBusy()) Task_Home();   /* 1/2 选路线, 0 停 */
+        }
         break;
     }
 
@@ -545,6 +564,16 @@ static void s_exec(char *ln, uint8_t framed)
         printf("# telem %d\r\n", s_telem);
         break;
 
+    /* 2026-12-03: 任务码(4 组 x 3 位), 例 <<W 542+321+425+213>> */
+    case 'W':
+    {
+        while (*p == ' ') p++;
+        if (*p == 0) printf("# mission code = %s   用法: <<W 542+321+425+213>>\r\n",
+                           Task_GetMissionCode());
+        else         Task_SetMissionCode(p);
+        break;
+    }
+
     case 'M':
     {
         int sub = 0, v1, v2;
@@ -553,6 +582,20 @@ static void s_exec(char *ln, uint8_t framed)
         float vspd = 0.0f;
 
         while (*p == ' ') p++;
+
+        /* 数字形式: <<M 15 1>> = 直接以 sub=15 下发(调试用, 绕过字母映射) */
+        if (*p >= '0' && *p <= '9')
+        {
+            sub = (int)s_atoi(&p);
+            v1  = (int)s_atoi(&p);
+            v2  = (int)s_atoi(&p);
+            nv  = (sub == 1 || sub == 2 || sub == 3) ? 3u : 2u;
+            Link_SendM(sub, v1, v2, nv);
+            s_arm_print = 1;
+            printf("# M %d (%d,%d) -> F103  [raw]\r\n", sub, v1, v2);
+            break;
+        }
+
         switch (*p)
         {
         case 'A': case 'a': sub = 1; p++; break;   /* A 轴位置 */
@@ -606,6 +649,7 @@ static void s_exec(char *ln, uint8_t framed)
         nv = (sub == 1 || sub == 2 || sub == 3) ? 3u :
              ((sub == 4 || sub == 6 || sub == 7 || sub == 13) ? 2u : 1u);
         Link_SendM(sub, v1, v2, nv);
+        s_arm_print = 1;   /* 这条命令的状态要打印 */
 
         if (sub == 3)
         {
@@ -684,9 +728,10 @@ void Debug_Task(void)
 
     /* 机械臂状态回显: Link 层暂存, 这里取出打印(yaw 折成度) */
     {
-        int32_t st[11];
-        if (Link_GetArmStat(st, 11))
+        int32_t st[16];
+        if (s_arm_print && Link_GetArmStat(st, 16))
         {
+            s_arm_print = 0;
             printf("# ARM apos=%ld bpos=%ld yaw=%.1f yact=%.1f trun=%ld yman=%ld step=%ld dx=%ld dy=%ld k=%ld lost=%ld\r\n",
                    (long)st[0], (long)st[1],
                    (double)st[2] * 0.05729578,

@@ -29,6 +29,7 @@ void Cmd_Exec(const char *body);       /* USART3 字符命令，由 QR_Poll 分派 */
 
 /* 板间 M 帧执行入口（H723 -> F103 下行命令），v/n 为 sub 之后的参数
    sub: 1=A轴 2=B轴 3=yaw 4=A轴跟随 5=yaw回视觉 6=夹爪 7=补光 9=查询 */
+void Cmd_SendStatus(void);   /* 立即回一帧状态(主循环 80ms 调一次) */
 void Cmd_ExecSub(int32_t sub, const int32_t *v, uint8_t n);
 
 #endif

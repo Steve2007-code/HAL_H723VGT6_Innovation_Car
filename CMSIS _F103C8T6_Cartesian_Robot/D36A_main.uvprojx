@@ -459,6 +459,16 @@
               <FileType>1</FileType>
               <FilePath>.\auto_pickup.c</FilePath>
             </File>
+            <File>
+              <FileName>auto_ring.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\auto_ring.c</FilePath>
+            </File>
+            <File>
+              <FileName>auto_ring.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\auto_ring.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

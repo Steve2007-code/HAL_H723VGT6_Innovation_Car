@@ -107,6 +107,17 @@ static float s_leg_len       = 0.0f;
 static float s_leg_fx, s_leg_fy, s_leg_tx, s_leg_ty;
 static uint32_t s_leg_t0     = 0;
 static volatile uint8_t s_done_pending = 0;
+/* 2026-12-03: 任务点标识 —— 到站时记录"这一站是不是任务点", 并在主循环打印一次事件,
+   方便现场确认 / 以后挂机械臂动作。 */
+static uint8_t          s_done_task    = 0;
+static volatile uint8_t s_task_evt_no  = 0;   /* 第几个任务点(1..9) */
+static uint8_t          s_task_no      = 0;
+static volatile uint8_t s_pause        = 0;   /* 1 = 到站后暂停推进 */
+static volatile uint8_t s_task_busy    = 0;   /* 1 = 任务执行中(抑制 why=8) */
+static volatile uint8_t s_task_evt     = 0;
+static volatile uint8_t s_task_evt_wp  = 0;
+static volatile float   s_task_evt_x   = 0.0f;
+static volatile float   s_task_evt_y   = 0.0f;
 static float s_done_cross = 0.0f, s_done_yaw = 0.0f, s_done_len = 0.0f;
 static float s_done_fx, s_done_fy, s_done_tx, s_done_ty;
 static uint32_t s_done_ms = 0;
@@ -135,7 +146,18 @@ static void s_leg_close(void)
     s_done_tx = s_leg_tx;  s_done_ty = s_leg_ty;
     s_done_ms = (uint32_t)(Tick - s_leg_t0);
     s_done_idx = s_wpi;
+    /* 2026-12-03: 这一站是不是任务点(s_wtask[] 就是路线任务表) */
+    s_done_task = (s_wpi < s_wpn && s_wtask[s_wpi]) ? 1u : 0u;
+    if (s_done_task && s_task_no < 255u) s_task_no++;
     s_done_pending = 1;
+    if (s_done_task && !s_task_evt)
+    {
+        s_task_evt    = 1;
+        s_task_evt_no = s_task_no;
+        s_task_evt_wp = s_wpi;
+        s_task_evt_x  = s_wpx[s_wpi];
+        s_task_evt_y  = s_wpy[s_wpi];
+    }
 }
 
 /* 主循环调用: 一段跑完打一行 */
@@ -143,9 +165,11 @@ static void s_leg_report(void)
 {
     if (!s_done_pending) return;
     s_done_pending = 0;
-    printf("# leg %d (%.0f,%.0f)->(%.0f,%.0f) %.0fmm %lums  yaw_dev=%+.1fdeg  cross_dev=%+.0fmm\r\n",
+    printf("# leg %d (%.0f,%.0f)->(%.0f,%.0f) %.0fmm %lums  yaw_dev=%+.1fdeg  cross_dev=%+.0fmm  task=%d\r\n",
            (int)s_done_idx, s_done_fx, s_done_fy, s_done_tx, s_done_ty,
-           s_done_len, (unsigned long)s_done_ms, s_done_yaw, s_done_cross);
+           s_done_len, (unsigned long)s_done_ms, s_done_yaw, s_done_cross,
+           (int)s_done_task);
+    /* 到站任务事件不清除: 由 Task_Poll() 通过 Nav_TakeTaskEvent() 消费 */
 }
 
 /* 手动模式看门狗: v 命令无刷新超过该时长自动停 */
@@ -756,7 +780,7 @@ void Nav_Update(void)
     {
         uint8_t bad = 0;
 
-        if ((uint32_t)(Tick - g_nav_main_beat) > NAV_MAIN_STALL_MS) bad = 8;
+        if (!s_task_busy && (uint32_t)(Tick - g_nav_main_beat) > NAV_MAIN_STALL_MS) bad = 8;
 
         {
             float de = Attitude_WrapPi(g_att.yaw - s_euler_prev);
@@ -961,8 +985,14 @@ void Nav_Update(void)
     /* G66: 任务点判定 —— 只有任务点才停车转向 */
     s_is_task_now = 1;
     if (rt_line) s_is_task_now = s_stop_at(s_wpi);
+    if (s_all_stop) s_is_task_now = 1;
 
-    if (s_all_stop) s_is_task_now = 1;   /* <<J 1>>: 所有拐点都停车转正 */
+    /* 2026-12-03: 到站任务期间暂停推进(保持 RUN, 放行后从当前段继续) */
+    if (s_pause && g_nav_state == NAV_RUN)
+    {
+        Chassis_Hold();
+        return;
+    }   /* <<J 1>>: 所有拐点都停车转正 */
 
     /* 2026-12-01: 圆角转弯 —— 拐点前 600mm 内把目标航向从本段方向渐变到下一段,
        车就会沿一条圆弧过去。停靠点(s_is_task_now=1)不渐变, 那里必须停正。 */
@@ -1771,6 +1801,21 @@ void Nav_SetNoStrafe(uint8_t on)
     printf("# no-strafe = %d  (1=航向切回线, 0=旧横移纠偏)\r\n", s_no_strafe);
 }
 uint8_t Nav_GetNoStrafe(void) { return s_no_strafe; }
+/* 2026-12-03: 当前这一段的目的地是不是任务点(停靠点) */
+uint8_t Nav_DestIsTask(void) { return s_dest_stop() ? 1u : 0u; }
+/* 2026-12-03: 到站任务联动接口 */
+void Nav_HoldPause(uint8_t on) { s_pause = on ? 1u : 0u; }
+void Nav_TaskBusy(uint8_t on)  { s_task_busy = on ? 1u : 0u; }
+uint8_t Nav_TakeTaskEvent(uint8_t *n, uint8_t *wp, float *x, float *y)
+{
+    if (!s_task_evt) return 0;
+    s_task_evt = 0;
+    if (n)  *n  = s_task_evt_no;
+    if (wp) *wp = s_task_evt_wp;
+    if (x)  *x  = s_task_evt_x;
+    if (y)  *y  = s_task_evt_y;
+    return 1;
+}
 
 void Nav_SetBackoff(float mm)
 {

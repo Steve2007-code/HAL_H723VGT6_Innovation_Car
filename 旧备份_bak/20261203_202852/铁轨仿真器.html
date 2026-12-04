@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>铁轨图寻路 + 任务流</title>
+<style>
+  html,body{margin:0;height:100%;background:#14141e;color:#e6e6f0;
+    font-family:"Microsoft YaHei",sans-serif;overflow:hidden}
+  #wrap{display:flex;height:100%}
+  #stage{flex:1;position:relative;overflow:hidden}
+  canvas{display:block}
+  #side{width:370px;background:#1c1c28;border-left:1px solid #33334a;
+    padding:12px;box-sizing:border-box;overflow-y:auto}
+  h2{font-size:13px;color:#8a8aa0;margin:14px 0 8px;font-weight:600}
+  button{background:#2a2a3a;color:#e6e6f0;border:1px solid #3a3a50;
+    padding:6px 10px;border-radius:4px;cursor:pointer;font-size:12px}
+  button:hover{background:#34344a}
+  button.on{background:#2f6fd0;border-color:#4a8ae8}
+  button.go{background:#2f6fd0;border-color:#4a8ae8}
+  button.danger{color:#ff8080}
+  textarea{width:100%;height:140px;background:#0f0f18;color:#9fe0a0;
+    border:1px solid #33334a;font-family:Consolas,monospace;font-size:11px;
+    padding:6px;box-sizing:border-box;resize:vertical}
+  .tip{font-size:11px;color:#7a7a95;line-height:1.8;margin-top:8px}
+  .kv{font-size:12px;margin:4px 0;color:#b8b8cc}
+  .kv b{color:#e6e6f0}
+  .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+  .taskRow{display:flex;align-items:center;gap:4px;background:#23233a;
+    border:1px solid #34344a;border-radius:4px;padding:3px 6px;margin:3px 0;font-size:12px}
+  .taskRow .idx{width:16px;color:#8a8aa0}
+  .taskRow .nm{flex:1;font-weight:600}
+  .taskRow button{padding:1px 5px;font-size:11px}
+  .typeBtn{padding:3px 7px;font-size:11px;margin:2px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="side">
+    <h2>模式</h2>
+    <div>
+      <button id="mView" class="on">查看</button>
+      <button id="mTask">标任务点</button>
+    </div>
+
+    <h2>任务点类型</h2>
+    <div id="typeRow"></div>
+
+    <h2>任务流</h2>
+    <div id="taskList"></div>
+    <div style="margin-top:6px">
+      <button id="btnClearTasks" class="danger">清空</button>
+      <button id="btnImpTasks" style="margin-left:6px">导入</button>
+      <button id="btnExpTasks" style="margin-left:6px">导出</button>
+    </div>
+
+    <h2>仿真（铁轨图上 A*）</h2>
+    <button id="btnRun" class="go">开始</button>
+    <button id="btnStep" style="margin-left:6px">单步</button>
+    <button id="btnReset" style="margin-left:6px">重置</button>
+
+    <h2>状态</h2>
+    <div class="kv">模式：<span id="stMode" class="badge" style="background:#2f6fd0">TRACK</span></div>
+    <div class="kv">任务：<b id="stTask">-</b></div>
+    <div class="kv">本段计划：<b id="stPlan">-</b></div>
+    <div class="kv">已走：<b id="stLen">0</b> mm</div>
+
+    <h2>导出</h2>
+    <textarea id="out" spellcheck="false"></textarea>
+
+    <div class="tip">
+      铁轨 = 节点图（外框 4 角 + 十字 4 交点 + 入口）。<br>
+      任务点之间用 <b>Dijkstra 找最短铁轨路径</b>，所以会走中间十字。<br>
+      绿=行走轨迹　红虚线=铁轨
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= 地图 ================= */
+const MAP = [
+"000000000000000000001111111100000000000000222222",
+"000000000000000000000111111000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000000000000000000000000000000000000000000",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000001",
+"111000000000000000000000000000000000000000000000",
+"111000000001111111110000000011111111100000000000",
+"111000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000001111111110000000011111111100000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000000000",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000000000000000000000000000222222",
+"000000000000000000111111111111000000000000222222",
+"000000000000000000111111111111000000000000222222",
+"000000000000000000111111111111000000000000222222"
+];
+const N = 48, MAP_MM = 2400, CELL = MAP_MM / N;
+const TTYPE = {
+  start:{name:'启停区',color:'#3050e0'}, grab:{name:'夹取',color:'#e0a000'},
+  rough:{name:'初加工',color:'#7a4fd0'}, stage:{name:'暂存',color:'#2fa84f'},
+  scan:{name:'扫码',color:'#00b5c8'}
+};
+
+/* ================= 铁轨节点图 =================
+   节点：外框 4 角 + 十字 4 交点 + 入口
+   边：沿铁轨的直线段（带长度）
+*/
+let NODES = [
+  { id:0, name:'E',        x:2250, y:150  },   // 启停区入口
+  { id:1, name:'右下角',   x:2075, y:400  },
+  { id:2, name:'右上角',   x:2075, y:2050 },
+  { id:3, name:'左上角',   x:350,  y:2050 },
+  { id:4, name:'左下角',   x:350,  y:400  },
+  { id:5, name:'上十字',   x:1200, y:2050 },
+  { id:6, name:'下十字',   x:1200, y:400  },
+  { id:7, name:'左十字',   x:350,  y:1225 },
+  { id:8, name:'右十字',   x:2075, y:1225 }
+];
+/* 每条边：两个节点 + 是否经过中间节点（分段） */
+const EDGES = [
+  { a:0, b:1 },          // 入口 -> 右下角
+  { a:1, b:8 },          // 右下角 -> 右十字
+  { a:8, b:2 },          // 右十字 -> 右上角
+  { a:2, b:5 },          // 右上角 -> 上十字
+  { a:5, b:3 },          // 上十字 -> 左上角
+  { a:3, b:7 },          // 左上角 -> 左十字
+  { a:7, b:4 },          // 左十字 -> 左下角
+  { a:4, b:6 },          // 左下角 -> 下十字
+  { a:6, b:1 },          // 下十字 -> 右下角
+  { a:5, b:6 },          // 上十字 -> 下十字（中间竖）
+  { a:7, b:8 }           // 左十字 -> 右十字（中间横）
+];
+
+/* 邻接表（无向图） */
+let ADJ = {};
+function buildAdj(){
+  ADJ = {};
+  NODES.forEach(n=>ADJ[n.id]=[]);
+  EDGES.forEach(e=>{
+    const A=NODES[e.a], B=NODES[e.b];
+    const L=Math.hypot(B.x-A.x, B.y-A.y);
+    ADJ[e.a].push({to:e.b, len:L});
+    ADJ[e.b].push({to:e.a, len:L});
+  });
+}
+buildAdj();
+
+/* Dijkstra：返回节点序列 [id, id, ...] */
+function dijkstra(from, to){
+  const dist = {}, prev = {};
+  NODES.forEach(n=>dist[n.id]=1e18);
+  dist[from]=0;
+  const pq=[[0,from]];
+  while(pq.length){
+    pq.sort((a,b)=>a[0]-b[0]);
+    const [d,u]=pq.shift();
+    if(d>dist[u]) continue;
+    if(u===to) break;
+    ADJ[u].forEach(({to:v,len})=>{
+      const nd=d+len;
+      if(nd<dist[v]){ dist[v]=nd; prev[v]=u; pq.push([nd,v]); }
+    });
+  }
+  if(dist[to]>=1e18) return null;
+  const path=[]; let c=to;
+  while(c!==undefined){ path.push(c); c=prev[c]; }
+  return path.reverse();
+}
+
+/* 点投影到最近节点（外用） */
+function nearestNode(p){
+  let bi=0, bd=1e18;
+  NODES.forEach(n=>{ const d=Math.hypot(n.x-p.x,n.y-p.y); if(d<bd){bd=d;bi=n.id;} });
+  return bi;
+}
+
+/* ================= 画布 ================= */
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+let Wpx=0,Hpx=0, view={x:0,y:0,z:1};
+const PAD=10;
+const S=()=>view.z;
+const sx=x=>view.x+x*S(), sy=y=>view.y+(MAP_MM-y)*S();
+const toWorld=(px,py)=>({x:(px-view.x)/S(), y:MAP_MM-(py-view.y)/S()});
+const COL={'0':'#e9e9ef','1':'#c9b98a','2':'#3050e0','3':'#d8d8e2','4':'#f0a040','5':'#3fc060'};
+
+function resize(){
+  const r=document.getElementById('stage').getBoundingClientRect();
+  Wpx=Math.max(320,r.width); Hpx=Math.max(320,r.height);
+  const dpr=window.devicePixelRatio||1;
+  cv.width=Wpx*dpr; cv.height=Hpx*dpr;
+  cv.style.width=Wpx+'px'; cv.style.height=Hpx+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  fit(); draw();
+}
+function fit(){
+  const aw=Wpx-PAD*2, ah=Hpx-PAD*2;
+  view.z=Math.min(aw/MAP_MM, ah/MAP_MM);
+  view.x=(Wpx-MAP_MM*view.z)/2;
+  view.y=(Hpx-MAP_MM*view.z)/2;
+}
+
+/* ================= 任务 ================= */
+let mode='view', curType='grab', hoverW=null;
+let dragTask=null, dragOff={x:0,y:0};   /* 拖拽编辑任务点 */
+let dragNode=null, nodeOff={x:0,y:0};   /* 拖拽编辑铁轨节点 */
+let panning=false, panStart={x:0,y:0}, panView={x:0,y:0};   /* 中键平移 */
+let tasks=[
+  { x:2250,y:150, type:'start' }, { x:2075,y:1225,type:'scan'  },
+  { x:1200,y:2050,type:'grab'  }, { x:1200,y:400, type:'rough' },
+  { x:350, y:1225,type:'stage' }, { x:1200,y:2050,type:'grab'  },
+  { x:1200,y:400, type:'rough' }, { x:350, y:1225,type:'stage' },
+  { x:2250,y:150, type:'start' }
+];
+
+/* ================= 仿真 ================= */
+const ST={RUN:'RUN', EXEC:'EXEC'};
+let sim=null;
+
+function makeSim(){
+  return { taskIdx:0, mode:ST.RUN, execT:0, totalLen:0,
+           pos:{x:NODES[0].x,y:NODES[0].y}, path:[{x:NODES[0].x,y:NODES[0].y}],
+           route:null, ri:0, done:false, timer:null };
+}
+
+function reset(){
+  if(sim&&sim.timer) clearInterval(sim.timer);
+  sim=makeSim();
+  planRoute();
+  updateHUD(); draw();
+}
+
+/* 为当前任务算铁轨节点路径 */
+function planRoute(){
+  if(!tasks.length){ sim.route=null; return; }
+  const tgt=tasks[sim.taskIdx];
+  const fromN = nearestNode(sim.pos);
+  const toN   = nearestNode(tgt);
+  let r = dijkstra(fromN, toN);
+  if(!r) r=[fromN];
+  sim.route=r; sim.ri=0;
+}
+
+/* 走一步：沿节点路径逐段前进 25mm */
+function step(){
+  if(sim.done) return;
+
+  if(sim.mode===ST.EXEC){
+    sim.execT+=16;
+    if(sim.execT>600){
+      sim.execT=0; sim.taskIdx++;
+      if(sim.taskIdx>=tasks.length){ sim.done=true; }
+      else { sim.mode=ST.RUN; planRoute(); }
+      updateHUD(); draw();
+    }
+    return;
+  }
+
+  if(!sim.route || sim.ri>=sim.route.length-1){
+    /* 到了最后节点 -> 走到任务点 */
+    const tgt=tasks[sim.taskIdx];
+    const d=Math.hypot(tgt.x-sim.pos.x, tgt.y-sim.pos.y);
+    if(d<20){ sim.mode=ST.EXEC; sim.execT=0; updateHUD(); draw(); return; }
+    advanceToward({x:tgt.x,y:tgt.y}, Math.min(25,d));
+    updateHUD(); draw(); return;
+  }
+
+  const nextNode = NODES[sim.route[sim.ri+1]];
+  const d=Math.hypot(nextNode.x-sim.pos.x, nextNode.y-sim.pos.y);
+  if(d<5){ sim.ri++; updateHUD(); draw(); return; }
+  advanceToward({x:nextNode.x,y:nextNode.y}, Math.min(25,d));
+  updateHUD(); draw();
+}
+function advanceToward(p, stepd){
+  const dx=p.x-sim.pos.x, dy=p.y-sim.pos.y, d=Math.hypot(dx,dy);
+  if(d<1e-6) return;
+  sim.pos={x:sim.pos.x+dx/d*stepd, y:sim.pos.y+dy/d*stepd};
+  sim.path.push({...sim.pos});
+  sim.totalLen+=stepd;
+}
+
+function runAll(){
+  if(sim.timer) return;
+  if(sim.done) reset();
+  sim.timer=setInterval(()=>{ step(); if(sim.done){ clearInterval(sim.timer); sim.timer=null; updateHUD(); draw(); } },16);
+}
+
+/* ================= 绘制 ================= */
+function draw(){
+  ctx.fillStyle='#14141e'; ctx.fillRect(0,0,Wpx,Hpx);
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    const x0=sx(c*CELL), y0=sy((N-r)*CELL), w=CELL*S();
+    ctx.fillStyle=COL[MAP[r][c]]||'#e9e9ef';
+    ctx.fillRect(x0,y0,w+0.5,w+0.5);
+  }
+  ctx.strokeStyle='rgba(60,60,80,.25)'; ctx.lineWidth=1; ctx.beginPath();
+  for(let i=0;i<=N;i++){
+    const x=sx(i*CELL), y=sy(i*CELL);
+    ctx.moveTo(x,sy(0)); ctx.lineTo(x,sy(MAP_MM));
+    ctx.moveTo(sx(0),y); ctx.lineTo(sx(MAP_MM),y);
+  }
+  ctx.stroke();
+
+  /* 铁轨（按边画） */
+  ctx.setLineDash([7,5]); ctx.strokeStyle='rgba(224,48,48,.5)'; ctx.lineWidth=2;
+  EDGES.forEach(e=>{
+    const A=NODES[e.a], B=NODES[e.b];
+    ctx.beginPath(); ctx.moveTo(sx(A.x),sy(A.y)); ctx.lineTo(sx(B.x),sy(B.y)); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  /* 节点 */
+  NODES.forEach(n=>{
+    ctx.beginPath(); ctx.arc(sx(n.x),sy(n.y),3.5,0,7);
+    ctx.fillStyle='rgba(224,48,48,.9)'; ctx.fill();
+  });
+
+  /* 行走轨迹 */
+  if(sim && sim.path.length>1){
+    ctx.beginPath();
+    sim.path.forEach((p,i)=> i?ctx.lineTo(sx(p.x),sy(p.y)):ctx.moveTo(sx(p.x),sy(p.y)));
+    ctx.strokeStyle='#2fd08a'; ctx.lineWidth=2.8; ctx.stroke();
+  }
+  /* 当前路线（蓝） */
+  if(sim && sim.route && sim.route.length>1){
+    ctx.beginPath();
+    sim.route.forEach((id,i)=>{ const n=NODES[id];
+      i?ctx.lineTo(sx(n.x),sy(n.y)):ctx.moveTo(sx(n.x),sy(n.y)); });
+    ctx.strokeStyle='rgba(80,160,255,.85)'; ctx.lineWidth=2; ctx.stroke();
+  }
+  /* 车 */
+  if(sim){
+    const X=sx(sim.pos.x), Y=sy(sim.pos.y);
+    ctx.beginPath(); ctx.arc(X,Y,7,0,7);
+    ctx.fillStyle = sim.mode===ST.EXEC?'#e03030':'#2fd08a';
+    ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+  }
+
+  /* 任务点 */
+  tasks.forEach((t,i)=>{
+    const X=sx(t.x), Y=sy(t.y), c=(TTYPE[t.type]||TTYPE.grab).color;
+    ctx.beginPath(); ctx.arc(X,Y,8,0,7); ctx.fillStyle=c; ctx.fill();
+    ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(String(i+1), X, Y+0.5);
+    ctx.fillStyle='rgba(255,255,255,.85)'; ctx.font='10px Microsoft YaHei';
+    ctx.fillText((TTYPE[t.type]||TTYPE.grab).name, X, Y-16);
+  });
+
+  /* 十字 */
+  if(hoverW && hoverW.x>=0 && hoverW.x<=MAP_MM && hoverW.y>=0 && hoverW.y<=MAP_MM){
+    const CX=sx(hoverW.x), CY=sy(hoverW.y);
+    ctx.strokeStyle='rgba(0,0,0,0.65)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(CX,0); ctx.lineTo(CX,Hpx);
+    ctx.moveTo(0,CY); ctx.lineTo(Wpx,CY); ctx.stroke();
+  }
+  if(hoverW){
+    ctx.fillStyle='#8a8aa0'; ctx.font='12px Consolas';
+    ctx.textAlign='left'; ctx.textBaseline='top';
+    ctx.fillText('('+Math.round(hoverW.x)+', '+Math.round(hoverW.y)+') mm', 10, 8);
+  }
+}
+
+function updateHUD(){
+  document.getElementById('stMode').textContent = sim.mode;
+  document.getElementById('stMode').style.background = sim.mode===ST.EXEC?'#e03030':'#2f6fd0';
+  document.getElementById('stTask').textContent = sim.done?'完成'
+    : (tasks.length?(sim.taskIdx+1)+' / '+tasks.length:'-');
+  document.getElementById('stPlan').textContent = sim.route
+    ? sim.route.map(i=>NODES[i].name).join(' → ') : '-';
+  document.getElementById('stLen').textContent = Math.round(sim.totalLen);
+}
+
+/* ================= UI ================= */
+function renderTasks(){
+  const el=document.getElementById('taskList');
+  if(!tasks.length){ el.innerHTML='<div class="tip">点「标任务点」后在地图上点</div>'; return; }
+  el.innerHTML = tasks.map((t,i)=>{
+    const ty=TTYPE[t.type]||TTYPE.grab;
+    const n=NODES[nearestNode(t)];
+    return `<div class="taskRow">
+      <span class="idx">${i+1}</span>
+      <span class="nm" style="color:${ty.color}">${ty.name}</span>
+      <span style="color:#7a7a95;font-size:10px">→${n.name}</span>
+      <button onclick="moveTask(${i},-1)">↑</button>
+      <button onclick="moveTask(${i},1)">↓</button>
+      <button class="danger" onclick="delTask(${i})">×</button>
+    </div>`;
+  }).join('');
+}
+window.moveTask=(i,d)=>{ const j=i+d; if(j<0||j>=tasks.length) return;
+  [tasks[i],tasks[j]]=[tasks[j],tasks[i]]; renderTasks(); reset(); };
+window.delTask=i=>{ tasks.splice(i,1); renderTasks(); reset(); };
+
+document.getElementById('typeRow').innerHTML = Object.entries(TTYPE).map(([k,v])=>
+  `<button class="typeBtn ${k==='grab'?'on':''}" data-t="${k}" style="border-color:${v.color}">${v.name}</button>`
+).join('');
+document.querySelectorAll('#typeRow .typeBtn').forEach(b=>{
+  b.onclick=()=>{ curType=b.dataset.t;
+    document.querySelectorAll('#typeRow .typeBtn').forEach(x=>x.classList.toggle('on',x===b));
+    setMode('task'); };
+});
+function setMode(m){ mode=m;
+  document.getElementById('mView').classList.toggle('on',m==='view');
+  document.getElementById('mTask').classList.toggle('on',m==='task'); }
+document.getElementById('mView').onclick=()=>setMode('view');
+document.getElementById('mTask').onclick=()=>setMode('task');
+
+function evPos(e){ const b=cv.getBoundingClientRect(); return {px:e.clientX-b.left,py:e.clientY-b.top}; }
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('mousedown',e=>{
+  if(e.button===1){                       /* 中键：平移画布 */
+    e.preventDefault();
+    panning = true;
+    panStart = evPos(e);
+    panView  = { x: view.x, y: view.y };
+    cv.style.cursor = 'move';
+    return;
+  }
+  if(e.button!==0) return;
+  const p=evPos(e), w=toWorld(p.px,p.py), snap=v=>Math.round(v/25)*25;
+
+  const hitR = 90 / Math.max(0.3, view.z);      /* 屏幕 12px 对应的世界距离 */
+
+  /* 0) 铁轨节点优先 */
+  let hn = -1, bn = 1e9;
+  NODES.forEach((nd,i)=>{
+    const dx=nd.x-w.x, dy=nd.y-w.y, d2=dx*dx+dy*dy;
+    if(d2 < bn && d2 <= hitR*hitR){ bn=d2; hn=i; }
+  });
+  if(hn >= 0){
+    dragNode = hn;
+    nodeOff = { x: NODES[hn].x-w.x, y: NODES[hn].y-w.y };
+    cv.style.cursor='grabbing';
+    return;
+  }
+
+  /* 1) 再看任务点（世界坐标距离 < 命中半径） */
+  let hit = -1, best = 1e9;
+  tasks.forEach((t,i)=>{
+    const dx=t.x-w.x, dy=t.y-w.y, d2=dx*dx+dy*dy;
+    if(d2 < best && d2 <= hitR*hitR){ best=d2; hit=i; }
+  });
+  if(hit >= 0){
+    dragTask = hit;
+    dragOff = { x: tasks[hit].x-w.x, y: tasks[hit].y-w.y };
+    cv.style.cursor='grabbing';
+    return;
+  }
+
+  /* 2) 没命中 -> 任务模式才允许加点 */
+  if(mode!=='task') return;
+  tasks.push({x:Math.max(0,Math.min(MAP_MM,snap(w.x))),
+              y:Math.max(0,Math.min(MAP_MM,snap(w.y))), type:curType});
+  renderTasks(); reset(); draw();
+});
+cv.addEventListener('mousemove',e=>{
+  const p=evPos(e);
+
+  if(panning){
+    view.x = panView.x + (p.px - panStart.x);
+    view.y = panView.y + (p.py - panStart.y);
+    draw();
+    return;
+  }
+
+  const w=toWorld(p.px,p.py);
+  hoverW=w;
+  if(dragNode!==null && dragNode < NODES.length){
+    const snap=v=>Math.round(v/25)*25;
+    NODES[dragNode].x = Math.max(0, Math.min(MAP_MM, snap(w.x+nodeOff.x)));
+    NODES[dragNode].y = Math.max(0, Math.min(MAP_MM, snap(w.y+nodeOff.y)));
+    draw();
+    return;
+  }
+  if(dragTask!==null && dragTask < tasks.length){
+    const snap=v=>Math.round(v/25)*25;
+    tasks[dragTask].x = Math.max(0, Math.min(MAP_MM, snap(w.x+dragOff.x)));
+    tasks[dragTask].y = Math.max(0, Math.min(MAP_MM, snap(w.y+dragOff.y)));
+    draw();
+  }
+});
+cv.addEventListener('mouseleave',()=>{ hoverW=null; if(dragTask===null) draw(); });
+
+window.addEventListener('mouseup',e=>{
+  if(panning){
+    panning = false;
+    cv.style.cursor = '';
+    return;
+  }
+  if(dragNode!==null){
+    dragNode=null;
+    cv.style.cursor='';
+    buildAdj();                 /* 边长变了，重算邻接表 */
+    if(tasks.length) reset(); else draw();
+    return;
+  }
+  if(dragTask===null) return;
+  dragTask=null;
+  cv.style.cursor='';
+  renderTasks();
+  if(tasks.length) reset(); else draw();
+});
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const p=evPos(e), w=toWorld(p.px,p.py);
+  view.z=Math.max(0.3,Math.min(20,view.z*(e.deltaY<0?1.15:1/1.15)));
+  view.x=p.px-w.x*S(); view.y=p.py-(MAP_MM-w.y)*S(); draw();
+},{passive:false});
+
+document.getElementById('btnRun').onclick=()=>{ if(!tasks.length){alert('先标任务点');return;} runAll(); };
+document.getElementById('btnStep').onclick=()=>{ if(!tasks.length){alert('先标任务点');return;} step(); };
+document.getElementById('btnReset').onclick=()=>reset();
+document.getElementById('btnClearTasks').onclick=()=>{ tasks=[]; renderTasks(); reset(); };
+document.getElementById('btnImpTasks').onclick=()=>{
+  const txt=prompt('粘贴任务流（每行 <<task N type x y>>）');
+  if(!txt) return;
+  const re=/<<task\s+\d+\s+(\w+)\s+(-?\d+)\s+(-?\d+)>>/g;
+  const arr=[]; let m;
+  while((m=re.exec(txt))) arr.push({type:m[1],x:parseInt(m[2]),y:parseInt(m[3])});
+  if(!arr.length){ alert('没解析到任务'); return; }
+  tasks=arr; renderTasks(); reset(); draw();
+};
+document.getElementById('btnExpTasks').onclick=()=>{
+  if(!tasks.length){ alert('还没标任务点'); return; }
+  const L=['# 任务流 '+tasks.length+' 步'];
+  tasks.forEach((t,i)=> L.push('<<task '+(i+1)+' '+t.type+' '+t.x+' '+t.y+'>>'));
+  document.getElementById('out').value=L.join('\n');
+};
+
+window.addEventListener('resize',resize);
+resize(); renderTasks(); reset();
+</script>
+</body>
+</html>
