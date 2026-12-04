@@ -11,7 +11,7 @@
 #define AXIS_A_POS_MIN    0         /* A 轴上电在行程 0 位 */
 #define AXIS_A_POS_MAX    6500      /* 行程 0~6500 步 */
 #define AXIS_B_POS_MIN    0
-#define AXIS_B_POS_MAX    20000
+#define AXIS_B_POS_MAX    22000
 
 /* 1/8 细分时 200 x 8 = 1600 步/圈（拨码 SW1=ON, SW2=OFF, SW3=OFF） */
 #define STEPPER_STEPS_PER_REV   1600

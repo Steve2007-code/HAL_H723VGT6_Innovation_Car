@@ -10,7 +10,7 @@
  *   ⑥ B 降到 0, 夹爪合上夹住, 关补光灯
  *   ⑦ 抬 B → 退 A + 转到对应料盘 → 靠近 → 降到 16000 → 松手 → 抬 B → 回 +90°
  *
- * 防撞约定与 <<M P>> 一致：所有 yaw 旋转都在 B=20000 高位；先抬 B 再退 A。
+ * 防撞约定与 <<M P>> 一致：所有 yaw 旋转都在 B=22000 高位；先抬 B 再退 A。
  *
  * 料盘坐标（与 <<M P>> 一致）：
  *   1 号 A=700  Y=-113.7°    2 号 A=600  Y=-90°    3 号 A=1000 Y=-67.5°
@@ -34,11 +34,14 @@
 #define PU_YAW_VEL      1800        /* yaw 速度 mrad/s (6000->1800): 到 +90 度不再"猛一下", 转 205 度约 2s */
 #define PU_SETTLE_MS    40
 #define PU_STEP_TIMEOUT 4000u       /* 普通步超时(2500->4000): yaw 降到 1800 后转 203 度要 2s, 原 2.5s 会中途超时导致料在半路松手 */
-#define PU_WAIT_TIMEOUT 12000u      /* 等对准超时(6000->12000): 2px/50帧 需要更长收敛时间 */
+#define PU_WAIT_TIMEOUT 6000u       /* 2026-12-04: 3 帧判据 + 2px 死区, 6s 足够;
+                                       超时说明目标丢了, 再等也是白等 */
 #define PU_YAW_TOL      45          /* yaw 到位容差 mrad (2.6 度): 容差收紧后 35 对慢速转动更易判不到位 */
 
 #define PU_ALIGN_PX      2        /* 对准死区: |dx|,|dy| <= 2 像素 */
-#define PU_ALIGN_FRAMES  5        /* 连续 5 帧都在死区就开抓 (30fps 约 0.17s) */
+/* 2026-12-04: 5 帧 -> 3 帧。死区收到 2px(见 track_config.h)后收敛很快,
+   3 帧(30fps 约 0.1s)足够排除单帧抖动, 又不像 5 帧那样白等。 */
+#define PU_ALIGN_FRAMES  3        /* 连续 3 帧都在死区就开抓 */
 
 #define PU_YAW_HOME     900         /* +90.0 度 (度x10) */
 #define PU_YAW_PARK     (-1150)     /* -115.0 度: 上电待命位 */
@@ -72,7 +75,7 @@ typedef struct
 static const PuStep_t S_PU[] =
 {
     /* ---------- 抓第 1 件 → 放上车 1 号槽 (-121.5) ---------- */
-    { 4000, 20000,  PU_YAW_HOME, 100,  400, PU_ACT_NONE,      0 },  /* 复位: A4000/B20000/Y+90/爪100 */
+    { 4000, 22000,  PU_YAW_HOME, 100,  400, PU_ACT_NONE,      0 },  /* 复位: A4000/B22000/Y+90/爪100 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_COLOR,     0 },  /* 选色 + 开灯 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_TRACK_ON,  0 },  /* 开视觉跟随 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_WAIT,      0 },  /* 等对准 */
@@ -80,17 +83,17 @@ static const PuStep_t S_PU[] =
     { PU_NA, 16000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* B 降到 16000 抓取 */
     { PU_NA, PU_NB, PU_NY,          50, 350, PU_ACT_NONE,      0 },  /* 爪50 夹住 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_LIGHT_OFF, 0 },  /* 关灯 */
-    { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* ① B 抬 20000 */
+    { PU_NA, 22000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* ① B 抬 22000 */
     { 4000,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* ② A 缩回 4000 */
     { PU_NA, PU_NB,  -1215,    PU_NS,    0, PU_ACT_NONE,      0 },  /* ③ 再转 Yaw 到槽位(等到位) */
     {   500,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* A 到槽位 */
     { PU_NA, 18000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* B 降 18000 放置 */
     { PU_NA, PU_NB, PU_NY,          65, 300, PU_ACT_NONE,      0 },  /* 爪65 松开 */
-    { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* B 抬 20000 */
+    { PU_NA, 22000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* B 抬 22000 */
     { 4000,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* A 缩回 4000 */
     { PU_NA, PU_NB, PU_YAW_HOME, PU_NS,   0, PU_ACT_NONE,      0 },  /* ④ 最后才转回 Y+90 */
     /* ---------- 抓第 2 件 → 放上车 2 号槽 (-98) ---------- */
-    { 4000, 20000,  PU_YAW_HOME, 100,  400, PU_ACT_NONE,      1 },  /* 复位: A4000/B20000/Y+90/爪100 */
+    { 4000, 22000,  PU_YAW_HOME, 100,  400, PU_ACT_NONE,      1 },  /* 复位: A4000/B22000/Y+90/爪100 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_COLOR,     1 },  /* 选色 + 开灯 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_TRACK_ON,  1 },  /* 开视觉跟随 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_WAIT,      1 },  /* 等对准 */
@@ -98,17 +101,17 @@ static const PuStep_t S_PU[] =
     { PU_NA, 16000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* B 降到 16000 抓取 */
     { PU_NA, PU_NB, PU_NY,          50, 350, PU_ACT_NONE,      1 },  /* 爪50 夹住 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_LIGHT_OFF, 1 },  /* 关灯 */
-    { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* ① B 抬 20000 */
+    { PU_NA, 22000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* ① B 抬 22000 */
     { 4000,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* ② A 缩回 4000 */
     { PU_NA, PU_NB,  -980,    PU_NS,    0, PU_ACT_NONE,      1 },  /* ③ 再转 Yaw 到槽位(等到位) */
     {   400,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* A 到槽位 */
     { PU_NA, 18000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* B 降 18000 放置 */
     { PU_NA, PU_NB, PU_NY,          65, 300, PU_ACT_NONE,      1 },  /* 爪65 松开 */
-    { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* B 抬 20000 */
+    { PU_NA, 22000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* B 抬 22000 */
     { 4000,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* A 缩回 4000 */
     { PU_NA, PU_NB, PU_YAW_HOME, PU_NS,   0, PU_ACT_NONE,      1 },  /* ④ 最后才转回 Y+90 */
     /* ---------- 抓第 3 件 → 放上车 3 号槽 (-74) ---------- */
-    { 4000, 20000,  PU_YAW_HOME, 100,  400, PU_ACT_NONE,      2 },  /* 复位: A4000/B20000/Y+90/爪100 */
+    { 4000, 22000,  PU_YAW_HOME, 100,  400, PU_ACT_NONE,      2 },  /* 复位: A4000/B22000/Y+90/爪100 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_COLOR,     2 },  /* 选色 + 开灯 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_TRACK_ON,  2 },  /* 开视觉跟随 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_WAIT,      2 },  /* 等对准 */
@@ -116,18 +119,18 @@ static const PuStep_t S_PU[] =
     { PU_NA, 16000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* B 降到 16000 抓取 */
     { PU_NA, PU_NB, PU_NY,          50, 350, PU_ACT_NONE,      2 },  /* 爪50 夹住 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_LIGHT_OFF, 2 },  /* 关灯 */
-    { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* ① B 抬 20000 */
+    { PU_NA, 22000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* ① B 抬 22000 */
     { 4000,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* ② A 缩回 4000 */
     { PU_NA, PU_NB,  -740,    PU_NS,    0, PU_ACT_NONE,      2 },  /* ③ 再转 Yaw 到槽位(等到位) */
     {   700,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* A 到槽位 */
     { PU_NA, 18000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* B 降 18000 放置 */
     { PU_NA, PU_NB, PU_NY,          65, 300, PU_ACT_NONE,      2 },  /* 爪65 松开 */
-    { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* B 抬 20000 */
+    { PU_NA, 22000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* B 抬 22000 */
     { 4000,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* A 缩回 4000 */
     { PU_NA, PU_NB, PU_YAW_HOME, PU_NS,   0, PU_ACT_NONE,      2 },  /* ④ 最后才转回 Y+90 */
 
-    /* ---------- 回待机位 (A1000 / B20000 / Y-115) ---------- */
-    { PU_NA, 20000, PU_YAW_PARK, PU_NS,   0, PU_ACT_NONE,   0xFF },
+    /* ---------- 回待机位 (A1000 / B22000 / Y-115) ---------- */
+    { PU_NA, 22000, PU_YAW_PARK, PU_NS,   0, PU_ACT_NONE,   0xFF },
     { 4000,  PU_NB, PU_NY,      PU_NS,    0, PU_ACT_NONE,   0xFF },  /* 回行驶避让位 A4000 */
 };
 

@@ -157,6 +157,10 @@ static void s_leg_close(void)
     s_done_idx = s_wpi;
     /* 2026-12-03: 这一站是不是任务点(s_wtask[] 就是路线任务表) */
     s_done_task = (s_wpi < s_wpn && s_wtask[s_wpi]) ? 1u : 0u;
+    /* 2026-12-04: pause-at-task —— 到任务站立刻在中断里把导航冻住。
+       以前要等主循环转到 Task_Poll 才 Hold, 中间还有 HAL_Delay(150),
+       0.75m/s 下就是 110mm 的"往前飘"(实测停车点总是过站)。 */
+    if (s_done_task) s_pause = 1;
     if (s_done_task && s_task_no < 255u) s_task_no++;
     s_done_pending = 1;
     if (s_done_task && !s_task_evt && !s_evt_wait)
@@ -226,6 +230,8 @@ static float s_nav_vmax = 0.75f;
 /* 2026-12-01: 圆角转弯 = 提前转向(见 nav_corner_blend) + 拐前适度减速。
    0.75 全速过 90 度弯, 弧半径 625mm, 400mm 通道根本放不下。 */
 #define NAV_CORNER_MM   500.0f
+/* 2026-12-04: 到点前多少 mm 允许二维(含横移)纠偏, 见下面 nav.nearvy */
+#define NAV_NEAR_MM     150.0f
 #define NAV_CORNER_V    0.30f   /* 2026-12-01: 按用户要求关掉拐前减速(等于不生效) */
 static float s_turn_ahead = 0.0f;   /* 本段终点之后要拐多少(rad, 带符号) */
 /* G19: S-curve. NAV_JERK limits how fast the speed command may change
@@ -553,6 +559,18 @@ void Nav_RotateTo(float deg)
     s_turn_ms = 0;
     g_nav_state = NAV_ALIGN;
 }
+/* 2026-12-04: aligncancel —— 放弃"到点朝向"的原地对准。
+   不破坏航线: 有航线就回 NAV_RUN(由 s_pause 决定要不要立刻走), 否则停车。 */
+void Nav_AlignCancel(void)
+{
+    s_dock_on   = 0;
+    s_mid_align = 0;
+    s_turn_ms   = 0;
+    Chassis_Hold();
+    if (g_nav_state == NAV_ALIGN)
+        g_nav_state = s_route_on ? NAV_RUN : NAV_DONE;
+}
+
 void Nav_Stop(void)
 {
     g_nav_state = NAV_IDLE;
@@ -754,6 +772,16 @@ static uint8_t s_dest_stop(void)
     return s_wtask[s_wpi] ? 1 : 0;
 }
 
+/* 2026-12-04: arrive-tol 到点判据。
+   分三档: 末点最严(5mm) / 任务站 12mm(要停车做动作, 停准一点) /
+   普通拐点 40mm(太小会以 0.19m/s 冲过头, 反而更不准)。 */
+static float s_arrive_tol(void)
+{
+    if (s_wpi + 1u >= s_wpn) return NAV_FINAL_MM;
+    if (s_wtask[s_wpi])      return NAV_TASK_MM;
+    return NAV_ARRIVE_MM;
+}
+
 void Nav_Update(void)
 {
     float ex, ey, d, c, s, bx, by, vx, vy, wz, yaw_err, vlim, vn;
@@ -916,10 +944,21 @@ void Nav_Update(void)
             if ((uint32_t)(Tick - s_turn_prog_ms) > NAV_TURN_STUCK_MS ||
                 (uint32_t)(Tick - s_turn_ms)      > NAV_TURN_HARD_MS)
             {
-                s_turn_ms = 0;
-                Chassis_Hold();
-                g_nav_fail_why = 2;
-                g_nav_state = NAV_FAIL;
+                /* 2026-12-04: align-fail —— 站内原地对准转不动(麦轮打滑/
+                   压到东西)时, 不要判整圈 FAIL: 那会直接把全图任务终结。
+                   放弃这次对准回 RUN, 由 Task_Poll 的 6s 兜底继续做动作。 */
+                if (s_mid_align)
+                {
+                    Nav_AlignCancel();
+                }
+                else
+                {
+                    s_turn_ms = 0;
+                    s_dock_on = 0;      /* 失败也要清, 否则到站事件永远发不出去 */
+                    Chassis_Hold();
+                    g_nav_fail_why = 2;
+                    g_nav_state = NAV_FAIL;
+                }
                 return;
             }
         }
@@ -1027,6 +1066,9 @@ void Nav_Update(void)
     /* 2026-12-03: 到站任务期间暂停推进(保持 RUN, 放行后从当前段继续) */
     if (s_pause && g_nav_state == NAV_RUN)
     {
+        /* 2026-12-04: pause-sc —— 驻车期间把 S 曲线状态清零,
+           放行时不会一下跳到上次的 0.75m/s(轮子空转/打滑, 里程计还看不见) */
+        s_v_cmd = 0.0f;
         Chassis_Hold();
         return;
     }   /* <<J 1>>: 所有拐点都停车转正 */
@@ -1173,7 +1215,7 @@ void Nav_Update(void)
     }
 
     /* ---- 到点/越过判据 ---- */
-    if (d < ((s_wpi + 1 >= s_wpn) ? NAV_FINAL_MM : NAV_ARRIVE_MM))
+    if (d < s_arrive_tol())
     {
         /* G16: waypoint position reset (grid snapping).
            The car is at the waypoint; force the odometry pose to the exact
@@ -1266,12 +1308,21 @@ void Nav_Update(void)
         float gx = s_wpx[s_wpi] - s_seg_x0;
         float gy = s_wpy[s_wpi] - s_seg_y0;
         float gl = sqrtf(gx * gx + gy * gy);
+        /* 2026-12-04: nav.nearvy —— 到点前最后 NAV_NEAR_MM 允许正常二维纠偏。
+           圆角提前转向会让车头在离拐点 60mm 时已经转了 70~80 度, 剩下的航点
+           误差几乎全落在【车体横向】; 禁横移把 vy 置 0 后位置环两个方向都是 0,
+           车就钉在离航点 50~60mm 处不动(仿真稳定复现; 实车表现为到拐点前不走)。
+           最后 150mm 才放开, 长段依旧是"航向切回线", 不会累积横移漂移。 */
         vy = 0.0f;
-        /* 2026-12-03: 末端兜底 —— 前后误差≈0 而横向差很大时, 光靠航向切不回来,
-           车会僵在原地(实测停在 (1999,1973) 不动)。只在这种情形放开一点横移,
-           直线段和过弯轨迹都不受影响。 */
-        if (fabsf(bx) < 0.06f && fabsf(by) > 0.06f)
+        if (d < NAV_NEAR_MM)
+        {
+            vy = s_kp_pos * by;
+        }
+        else if (fabsf(bx) < 0.03f && fabsf(by) > 0.03f)
+        {
+            /* 2026-12-03 的兜底: 悬崖判据 0.06 -> 0.03, 不再卡在 59mm 处 */
             vy = s_kp_pos * by * 0.5f;
+        }
         if (gl > 100.0f)
         {
             float ct = ((g_pose.x - s_seg_x0) * (-gy) +
@@ -1314,6 +1365,12 @@ static void s_commit(void)
     s_wpi = 0;
     g_nav_wp_total = s_tn;
     g_nav_wp_index = 0;
+    /* 2026-12-04: commit-clean —— 新航线/新规划, 丢掉上一次没消费掉的到站事件,
+       否则 <<R 1>> 之后第一次轮询就会把旧事件当成"刚到站"直接跑机械臂 */
+    s_task_evt = 0;
+    s_evt_wait = 0;
+    s_task_no  = 0;
+    s_v_cmd    = 0.0f;
     s_seg_x0 = g_pose.x;
     s_seg_y0 = g_pose.y;
 
@@ -1841,7 +1898,12 @@ uint8_t Nav_GetNoStrafe(void) { return s_no_strafe; }
 /* 2026-12-03: 当前这一段的目的地是不是任务点(停靠点) */
 uint8_t Nav_DestIsTask(void) { return s_dest_stop() ? 1u : 0u; }
 /* 2026-12-03: 到站任务联动接口 */
-void Nav_HoldPause(uint8_t on) { s_pause = on ? 1u : 0u; }
+void Nav_HoldPause(uint8_t on)
+{
+    s_pause = on ? 1u : 0u;
+    /* 2026-12-04: holdpause-sc —— 冻结时把 S 曲线清零, 放行不突跳 */
+    if (on) s_v_cmd = 0.0f;
+}
 void Nav_TaskBusy(uint8_t on)  { s_task_busy = on ? 1u : 0u; }
 
 /* 方案A: 主循环调用. 车头对准(到点朝向)完成后才把挂起的任务事件发出去 */
@@ -2603,6 +2665,9 @@ void Nav_RoutePoll(void)
     static uint8_t s_fail_printed = 0;
 
     g_nav_main_beat = Tick;   /* 2026-12-01: 主循环活着的心跳 */
+    /* 2026-12-04: tasktick-call —— 以前主循环里根本没人调这个函数,
+       一旦到站事件因为"到点朝向还没转完"被挂起(s_evt_wait), 就永久卡死。 */
+    Nav_TaskEventTick();
 
     /* 2026-12-01: 单点规划(<<p>>/<<g>>)没有航线, 失败原因以前不打, 这里补上 */
     if (g_nav_state == NAV_FAIL && !s_route_on && !s_fail_printed)
@@ -2754,8 +2819,48 @@ void Nav_ResumeAfterTask(void)
     s_align_bad_t0   = 0;
     s_eulerstuck_t0  = 0;
     s_route_settle_ms = 0;
-    s_leg_t0     = Tick;   /* 关键: 重置本段起始时间, 否则任务占用 40s 后算出 95s 超时 */
-    if (s_route_on && g_nav_state != NAV_FAIL) g_nav_state = NAV_RUN;
+    /* 关键: 用车的实际位置作为本段起点重新开始
+       (1) 重新武装当前段, 避免“本段已经结束”的旧标志卡死
+       (2) 顺便吸收停车时的漂移(转向打滑 80mm 左右) */
+    s_seg_x0 = g_pose.x;
+    s_seg_y0 = g_pose.y;
+    s_leg_begin();
+    s_v_cmd    = 0.0f;      /* 2026-12-04: 放行从 0 起步 */
+    s_evt_wait = 0;         /* 丢掉过期的挂起事件 */
+
+    if (s_route_on && g_nav_state != NAV_FAIL)
+    {
+        if (s_wpi < s_wpn)
+        {
+            g_nav_state = NAV_RUN;   /* 航线还有下一段: 直接续跑(不重规划) */
+        }
+        else
+        {
+            /* 2026-12-04: resume-tail —— 已经到航线末尾, 没有下一段。
+               以前会留一个 NAV_RUN + s_wpn=0 的空转态, 看着像卡死。 */
+            s_wpn      = 0;
+            s_route_on = 0;
+            s_route_mode_restore();
+            g_nav_state = NAV_IDLE;
+        }
+    }
+}
+
+/* 任务后重新规划到下一站: 规划 + 末航点标记为任务点 */
+uint8_t Nav_PlanToStation(float x_mm, float y_mm)
+{
+    uint8_t i;
+    if (!Nav_PlanToMm(x_mm, y_mm)) return 0;
+    /* A* 会插入中间拐点, 这些拐点不能当任务点(否则每个拐点都停车+发事件) */
+    for (i = 0; i + 1u < s_wpn; i++) s_wtask[i] = 0;
+    if (s_wpn > 0u) s_wtask[s_wpn - 1u] = 1;   /* 只有末点停车 */
+    return 1;
+}
+
+/* 2026-12-04: routeleft —— 航线里还有没跑完的航点吗 */
+uint8_t Nav_RouteLeft(void)
+{
+    return (s_route_on && s_wpn > 0u && s_wpi < s_wpn) ? 1u : 0u;
 }
 
 uint8_t Nav_RouteBusy(void)  { return s_route_on; }

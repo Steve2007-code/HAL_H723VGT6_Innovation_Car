@@ -463,6 +463,8 @@ static void s_exec(char *ln, uint8_t framed)
         }
         {
             int on = s_atoi(&p);
+            /* 2026-12-04: 重新跑图先清站点访问计数, 否则第二圈起点就被当成 9 号站 */
+            if (on > 0) Task_ResetStations();
             Nav_RouteStart((uint8_t)(on > 0 ? on : 0));
             /* 发车后机械臂切到行驶避让位 A=4000 */
             if (on > 0 && Nav_RouteBusy()) Task_TravelAsync();   /* 1/2 选路线, 0 停 */

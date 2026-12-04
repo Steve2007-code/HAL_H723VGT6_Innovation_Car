@@ -94,15 +94,45 @@ void Track_Update(void)
 
     g_track_valid = 1;
 
+    /* 2026-12-04: 死区用【原始】dy 判, 不经过低通。
+       低通有滞后: 误差已经进 ±2px 了, 滤波值还在外面, 轴就一直蹭,
+       于是 3 帧判据永远凑不齐(以前实际是等到超时才抓料)。 */
+    if (s_dy <= TRACK_DEAD_PX && s_dy >= -TRACK_DEAD_PX)
+    {
+        PID_Reset(&s_pid);
+        s_dy_f = (float)s_dy;
+        Stepper_SetVel(TRACK_AXIS, 0);
+        return;
+    }
+
     /* 一阶低通抑制像素抖动 (A 轴跟 dy) */
     s_dy_f += TRACK_LPF_ALPHA * ((float)s_dy - s_dy_f);
 
     v = PID_Calc(&s_pid, (int16_t)s_dy_f, (float)TRACK_PERIOD_MS / 1000.0f);
 
-    /* 小误差保底速度: 纯比例项在误差很小时输出接近于 0, 表现为蹭着走很慢。
-       死区外强制至少 TRACK_MIN_PPS, 由速度斜坡平滑加速, 不会突变。 */
-    if (v > 0 && v <  TRACK_MIN_PPS) v =  TRACK_MIN_PPS;
-    if (v < 0 && v > -TRACK_MIN_PPS) v = -TRACK_MIN_PPS;
+    /* 2026-12-04: 短距离压缩 —— 误差越小, 输出压得越狠、保底速度越低。
+       原来死区外一律保底 600pps, 2px 附近必然冲过头 -> 来回蹭, 永远
+       凑不出"连续 3 帧 ±2px"。 */
+    {
+        int32_t ae   = (s_dy < 0) ? -(int32_t)s_dy : (int32_t)s_dy;
+        int32_t lo   = TRACK_MIN_PPS;
+        int32_t span = TRACK_SOFT_PX - TRACK_DEAD_PX;
+
+        if (span < 1) span = 1;
+        if (ae < TRACK_SOFT_PX)
+        {
+            int32_t k = ae - TRACK_DEAD_PX;
+
+            if (k < 0)    k = 0;
+            if (k > span) k = span;
+            v  = (v * k) / span;      /* 输出按余量比例压缩 */
+            lo = TRACK_SOFT_MIN_PPS +
+                 ((TRACK_MIN_PPS - TRACK_SOFT_MIN_PPS) * k) / span;
+            if (lo < 1) lo = 1;
+        }
+        if (v > 0 && v <  lo) v =  lo;
+        if (v < 0 && v > -lo) v = -lo;
+    }
 
     Stepper_SetVel(TRACK_AXIS, (int32_t)TRACK_SIGN * v);
 }

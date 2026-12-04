@@ -35,13 +35,13 @@
 #define POS_STACK_B       9000          /* 叠在第二层(另一个物料上方)时的 B */
 
 /* ---- ④ 抬起高度(动作做完一律回到 20000) ---- */
-#define POS_B_LIFT       20000
+#define POS_B_LIFT       22000
 
 /* ---- ⑤ 行驶避让位 / 上电收拢位 ---- */
 #define POS_TRAVEL_A      4000          /* 避让位 A: 转向/取放之间用 */
 #define POS_DRIVE_A       1000          /* 行驶位 A: 每站任务做完收臂用 */
 #define POS_RETRACT_A     1000          /* 上电回零后 A 收回到 1000 */
-#define POS_HOME_B       20000
+#define POS_HOME_B       22000
 #define POS_HOME_YAW   (-115.0f)
 #define POS_SCAN_B       9000           /* 视觉识别圆时 B 降到这个高度 */
 #define POS_SCAN_YAW     90.0f          /* 视觉识别姿态: yaw +90, 相机朝向圆/物料区 */
@@ -52,7 +52,9 @@
 
 /* ---- 视觉 ---- */
 #define CAM_DEADZONE_PX  2        /* 稳定死区: ±2 像素 */
-#define CAM_STABLE_MS    170      /* 连续稳定 170ms ≈ 5 帧 */
+/* 2026-12-04: 统一对准判据 —— 连续 3 帧 |dx|,|dy| <= 2px 就算对准。
+   170ms 是按 30fps 折算的 5 帧, 多等 2 帧; 现在按 3 帧(≈100ms)。 */
+#define CAM_STABLE_MS    100      /* 连续稳定 100ms ≈ 3 帧 */
 #define CAM_TRACK_TO_MS    8000         /* 等稳定超时(ms) */
 
 /* ---- 超时 ---- */
@@ -65,6 +67,7 @@
 
 void Task_Init(void);
 void Task_Poll(void);
+void Task_ResetStations(void);   /* <<R 1>> 重新跑图: 清站点访问计数/调度状态 */
 
 /* ---- 你写的业务函数 ---- */
 void Task_OnStop(uint8_t n);

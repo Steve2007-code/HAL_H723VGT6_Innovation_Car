@@ -35,11 +35,15 @@
 #define YAW_SIGN                (1)     /* 方向符号，目标在正右方时跑反了就改 -1 */
 #define YAW_KP_Q12              2800    /* 比例项 2800/4096 约 68% (有超前量限幅兜底) */
 #define YAW_KD_Q12              5000    /* 微分阻尼(像素/帧), 随 KP 上调压抖 */
-#define YAW_ANGLE_DEAD          3       /* 像素死区: 对准判据 5px, 死区 3px 兼顾稳定 */
+/* 2026-12-04: 死区 3px -> 2px, 与"连续 3 帧 ±2px"的对准判据对齐。
+   死区比判据大 = yaw 永远停在判据外面, 3 帧永远凑不齐。 */
+#define YAW_ANGLE_DEAD          2       /* 像素死区: 与对准判据 ±2px 对齐 */
 #define YAW_RATE_MAX_MRAD       200     /* 每帧最大角度增量 mrad (30fps x 200 = 6000 mrad/s) */
 #define YAW_LPF_Q12             2048    /* 一阶低通系数 Q12，0.5 */
 #define YAW_VEL_MRADPS          6000    /* 发给 4340 的限速 6.0 rad/s (需 H723 LINK_VEL_LIM 同步放开) */
 #define YAW_LEAD_MAX            1000     /* 大误差时的领头量上限 mrad (决定最高转速) */
-#define YAW_SLOW_PX             100     /* 误差小于该像素值时, 领头量按比例收紧 -> 软着陆不超调 */
+/* 2026-12-04: 短距离压缩更狠 —— 收紧半径 100 -> 160px(更早开始减速),
+   小误差段不再冲过头, 才能连续 3 帧落在 ±2px 里。 */
+#define YAW_SLOW_PX             160     /* 误差小于该像素值时, 领头量按比例收紧 -> 软着陆不超调 */
 
 #endif

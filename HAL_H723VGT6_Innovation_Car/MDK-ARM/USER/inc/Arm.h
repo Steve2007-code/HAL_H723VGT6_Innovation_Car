@@ -14,7 +14,7 @@
 #define ARM_A_MIN            0
 #define ARM_A_MAX            6500
 #define ARM_B_MIN            0
-#define ARM_B_MAX            20000
+#define ARM_B_MAX            22000
 
 /* ---- 转台限位 (度) ---- */
 #define ARM_YAW_MIN_DEG      (-130.0f)
@@ -50,7 +50,9 @@
 #define ARM_HOME_YAW_DEG     0.0f
 
 /* ---- 视觉追踪 ---- */
-#define ARM_CAM_DZ_PX        12         /* 稳定死区(像素), 运行时可用 Arm_SetCamDz 改 */
+/* 2026-12-04: 12px 太松(叠放时会差 1cm 以上就判"对准了"), 收到和
+   F103 侧一致的 ±2px; 配合 CAM_STABLE_MS=100ms(3 帧) 判稳。 */
+#define ARM_CAM_DZ_PX        2          /* 稳定死区(像素), 运行时可用 Arm_SetCamDz 改 */
 #define ARM_CAM_LOST_MS      500u       /* 连续这么久都收到 9999 -> 目标丢了 */
 
 typedef enum

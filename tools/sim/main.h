@@ -16,8 +16,10 @@ typedef struct { int dummy; } GPIO_TypeDef;
 typedef struct { int dummy; } DMA_HandleTypeDef;
 typedef struct { int dummy; } FDCAN_HandleTypeDef;
 typedef struct { int dummy; } IWDG_HandleTypeDef;
-static inline uint32_t HAL_GetTick(void) { return 0u; }
-static inline void HAL_Delay(uint32_t ms) { (void)ms; }
+/* 2026-12-04: 让主机仿真能推进时间(test_route.c 用它跑整圈) */
+extern uint32_t g_sim_tick;
+static inline uint32_t HAL_GetTick(void) { return g_sim_tick; }
+static inline void HAL_Delay(uint32_t ms) { g_sim_tick += (ms ? ms : 1u); }
 typedef int HAL_StatusTypeDef;
 
 /* CMSIS 关中断: PC 上无意义, 空实现 */

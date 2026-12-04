@@ -169,8 +169,8 @@ int main(void)
     /* ---------------- 上电归位：B 先到位，再动 A 和 yaw ----------------
        顺序要求：先把 B 抬到顶，确认到位后才让 A 伸出、yaw 转 -115 度。
        这段在主循环之前，Link_TxTick 还没跑，Y 帧发不出去，所以 yaw 不会提前动。
-       B 20000 步 @24000pps 约 0.85s，等 4s 足够（超时也继续，不卡死启动）。 */
-    Stepper_MoveTo(AXIS_B, 20000, 24000, 400);
+       B 22000 步 @24000pps 约 0.85s，等 4s 足够（超时也继续，不卡死启动）。 */
+    Stepper_MoveTo(AXIS_B, 22000, 24000, 400);
     {
         uint16_t guard = 0;
         while (Stepper_IsBusy(AXIS_B) && guard < 400)

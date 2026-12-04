@@ -569,7 +569,9 @@ void Task_RunStation(uint8_t n)
     Nav_HoldPause(1);
     Nav_TaskBusy(1);
     Task_OnStop(n);
-    Nav_TaskBusy(0);
+    /* 2026-12-04: runstation —— 必须"先喂心跳再清 busy", 直接 Nav_TaskBusy(0)
+       会让 5ms 中断看到"心跳停在 90 秒前", 立刻判 why=8 把车停死。 */
+    Nav_ResumeAfterTask();
     Nav_HoldPause(0);
 }
 
@@ -579,10 +581,15 @@ void Task_TravelAsync(void)
 {
 #if TASK_ENABLE_ARM_ACTIONS
     Link_SendM(3, -2007, 1800, 3);   /* yaw -115 deg */
-    Link_SendM(2, 20000, 0, 3);      /* B 20000 */
+    Link_SendM(2, 22000, 0, 3);      /* B 22000 */
     Link_SendM(1, 1000, 0, 3);       /* A 1000 (行驶时收回) */
 #endif
 }
+
+/* 2026-12-04: visit-scope —— 访问计数提到文件级, 才能被 <<R 1>> 复位。
+   以前是 s_station_no() 里的 static: 跑第二圈时起点坐标的计数已经是 1,
+   于是 <<R 1>> 后到起点就被判成 9 号站(收臂站), 整圈直接"全部完成"不动。 */
+static uint8_t s_visit[5];
 
 /* 按坐标把到站映射成任务点编号(1..9), 不怕 A* 插点/合并
    同一坐标会去两次, 用访问计数区分: 第1次/第2次 */
@@ -595,7 +602,6 @@ static uint8_t s_station_no(float x, float y)
         { 1200.0f,  375.0f, 4, 7 },   /* 粗加工: 批1 / 批2 */
         {  375.0f, 1225.0f, 5, 8 }    /* 暂存区: 批1 / 批2 */
     };
-    static uint8_t s_visit[5];
     uint8_t i;
 
     for (i = 0; i < 5u; i++)
@@ -603,7 +609,7 @@ static uint8_t s_station_no(float x, float y)
         float dx = x - T[i].x, dy = y - T[i].y;
         if (dx < 0.0f) dx = -dx;
         if (dy < 0.0f) dy = -dy;
-        if (dx <= 60.0f && dy <= 60.0f)
+        if (dx <= 30.0f && dy <= 30.0f)   /* 60->30mm: 防止 A* 拐点路过时误匹配站点 */
         {
             uint8_t k = (s_visit[i] == 0u) ? T[i].n1 : T[i].n2;
             if (s_visit[i] < 200u) s_visit[i]++;
@@ -613,58 +619,90 @@ static uint8_t s_station_no(float x, float y)
     return 0;
 }
 
+/* 2026-12-04: reset-fn —— 任务调度状态提到文件级,
+   这样 <<R 1>> 重新跑图时能整体复位(否则 s_ph/s_n 残留 + 站点计数污染)。 */
+static uint8_t  s_ph    = 0;      /* 0=收事件 1=等车头转向 2=跑任务 */
+static uint8_t  s_n     = 0;
+static uint32_t s_t0    = 0;
+static float    s_tgt   = 0.0f;   /* 目标朝向(rad) */
+static float    s_tdeg  = 0.0f;   /* 目标朝向(deg) */
+static uint8_t  s_tries = 0;      /* 本次转车头已经补发了几次 */
+
+#define TASK_FACE_TOL   0.045f    /* 2.6 度: 车头到位判据 */
+#define TASK_FACE_MS    6000u     /* 单站转车头硬超时(到点就不等了) */
+#define TASK_SETTLE_MS  60u       /* 到站后先等 60ms 让车停稳再做动作 */
+
+void Task_ResetStations(void)
+{
+    uint8_t i;
+    s_ph    = 0u;
+    s_n     = 0u;
+    s_t0    = 0u;
+    s_tgt   = 0.0f;
+    s_tdeg  = 0.0f;
+    s_tries = 0u;
+    for (i = 0; i < 5u; i++) s_visit[i] = 0u;
+    /* 2026-12-04: task.startcount —— 出发点就在启停区时, 先把它记成"已访问 1 次"。
+       航线装载会把脚下那一点跳过(不发事件、也不计访问), 不补这一下, 跑完一圈
+       回到启停区会被判成"第 1 次到访" = 1 号站, 然后又去跑第二圈。 */
+    if (g_pose.x > 2200.0f && g_pose.x < 2300.0f &&
+        g_pose.y >  100.0f && g_pose.y <  200.0f)
+        s_visit[0] = 1u;
+    printf("# 站点计数已复位 (<<R 1>> 重新跑图)\r\n");
+}
+
 void Task_Poll(void)
 {
-    static uint8_t  s_ph = 0;      /* 0=收事件 1=等车头转向 2=跑任务 */
-    static uint8_t  s_n  = 0;
-    static uint32_t s_t0 = 0;
-    static float    s_tgt = 0.0f;
     uint8_t n = 0, wp = 0;
     float   x = 0.0f, y = 0.0f;
 
-    /* ---------- 阶段1: 导航正在原地转车头, 等它转完(不阻塞主循环) ---------- */
+    /* ---------- 阶段1: 导航正在原地转车头, 等它转完(不阻塞主循环) ----------
+       2026-12-04: 这里【不再自己往底盘写速度】。以前每圈都塞一次 wz, 而导航的
+       5ms 中断也在写, 两边互相覆盖 —— 车要么一动不动、要么拖到 6s 超时。
+       现在只"看状态": 不到位就重新下一次 Nav_AlignMid, 有次数+时间双重兜底。 */
     if (s_ph == 1u)
     {
         float e = s_tgt - g_pose.yaw;
+        uint32_t el;
+
         while (e >  3.14159265f) e -= 6.2831853f;
         while (e < -3.14159265f) e += 6.2831853f;
+        el = (uint32_t)(HAL_GetTick() - s_t0);
 
-        /* 导航的 dock 还在转就等(它自己会转), 不自己塞速度 */
-        if (Nav_DockBusy() && (uint32_t)(HAL_GetTick() - s_t0) < 6000u)
-        {
-            return;
-        }
+        if (Nav_DockBusy() && el < TASK_FACE_MS) return;      /* 导航还在转, 继续等 */
 
-        if (e > -0.035f && e < 0.035f)          /* 到位 */
+        if (e > -TASK_FACE_TOL && e < TASK_FACE_TOL)          /* 到位 */
         {
-            Chassis_SetBodyVel(0.0f, 0.0f, 0.0f);
             Chassis_Hold();
             printf("#   -> 车头已到 %.1f deg\r\n", (double)(g_pose.yaw * 57.29578f));
             s_ph = 2u;
+            return;
         }
-        else if ((uint32_t)(HAL_GetTick() - s_t0) > 6000u)   /* 超时 */
+
+        if (el >= TASK_FACE_MS || s_tries >= 2u)              /* 兜底: 不再等 */
         {
-            Chassis_SetBodyVel(0.0f, 0.0f, 0.0f);
-            Chassis_Hold();
-            printf("#   -> 转车头超时, 停在 %.1f deg\r\n", (double)(g_pose.yaw * 57.29578f));
+            Nav_AlignCancel();                                /* 停掉原地转, 别抢底盘 */
+            printf("#   -> 转车头没到位(现在 %.1f deg, 差 %.1f), 继续任务\r\n",
+                   (double)(g_pose.yaw * 57.29578f), (double)(e * 57.29578f));
             s_ph = 2u;
+            return;
         }
-        else                                     /* 继续转(每个主循环重设一次) */
-        {
-            float wz = e * 2.5f;
-            if (wz >  1.2f) wz =  1.2f;
-            if (wz < -1.2f) wz = -1.2f;
-            Chassis_SetBodyVel(0.0f, 0.0f, wz);
-        }
+
+        s_tries++;
+        printf("#   -> 车头还差 %.1f deg, 再下一次原地对准\r\n", (double)(e * 57.29578f));
+        Nav_AlignMid(s_tdeg);
+        s_t0 = HAL_GetTick();
         return;
     }
 
     /* ---------- 阶段2: 车头已就位 -> 暂停导航 -> 跑任务 ---------- */
     if (s_ph == 2u)
     {
+        uint8_t nxt;
+
         s_ph = 0u;
         Nav_HoldPause(1);      /* 机械臂动作期间冻结导航, 不许转车头/开走 */
-        Nav_TaskBusy(1);
+        Nav_TaskBusy(1);       /* 抑制"主循环卡死"看门狗 */
 
 #if TASK_ENABLE_ARM_ACTIONS
         if (!Task_MissionOK()) Task_SyncMissionFromArm();
@@ -673,11 +711,40 @@ void Task_Poll(void)
         printf("# TASK n=%u (车头已就位) -> 开始任务\r\n", s_n);
         Task_OnStop(s_n);
 
-        Nav_ResumeAfterTask();   /* 清状态 + 回到 NAV_RUN, 恢复路线推进 */
+        Nav_ResumeAfterTask();   /* 先喂心跳再清 busy, 然后回 NAV_RUN */
         printf("#   [resume] state=%u wp=%u yaw=%.1f tgt=%.1f\r\n",
                (unsigned)g_nav_state, (unsigned)g_nav_wp_index,
                (double)(g_pose.yaw * 57.29578f),
                (double)(Nav_GetYawTarget() * 57.29578f));
+
+        nxt = (s_n < 9u) ? (uint8_t)(s_n + 1u) : 0u;
+
+        if (Nav_RouteLeft())
+        {
+            /* 2026-12-04: 航线还装着下一段 -> 直接续跑。
+               以前每站都重新 A* 规划: 丢掉人画的圆角/带过拐点, 每个拐点都
+               停车转向 + 200ms 驻留, 整圈白白多几十秒, 还容易在窄道里蹭。 */
+            printf("#   -> 沿航线继续 (wp=%u/%u)\r\n",
+                   (unsigned)g_nav_wp_index, (unsigned)g_nav_wp_total);
+        }
+        else if (nxt >= 2u && nxt <= 9u)
+        {
+            /* 没有航线(手动/航线被停): 才按坐标自己规划到下一站 */
+            static const float sx[10] = { 2250.0f, 2250.0f, 2075.0f, 1200.0f, 1200.0f,
+                                          375.0f, 1200.0f, 1200.0f,  375.0f, 2250.0f };
+            static const float sy[10] = {  150.0f,  150.0f, 1225.0f, 2050.0f,  375.0f,
+                                         1225.0f, 2050.0f,  375.0f, 1225.0f,  150.0f };
+
+            if (Nav_PlanToStation(sx[nxt], sy[nxt]))
+                printf("#   -> 已规划到下一站 n=%u (%.0f,%.0f)\r\n",
+                       (unsigned)nxt, (double)sx[nxt], (double)sy[nxt]);
+            else
+                printf("#   !! 规划到 n=%u 失败\r\n", (unsigned)nxt);
+        }
+        else
+        {
+            printf("#   全部站点完成\r\n");
+        }
         printf("# TASK n=%u done -> resume\r\n", s_n);
         return;
     }
@@ -685,17 +752,39 @@ void Task_Poll(void)
     /* ---------- 阶段0: 收到到站事件, 先把车头转到地图朝向 ---------- */
     if (!Nav_TakeTaskEvent(&n, &wp, &x, &y)) return;
 
-    n = s_station_no(x, y);
-    if (n == 0u)
+    /* 导航已经判失败: 事件直接丢掉, 不要带着不可信的朝向去做机械臂动作 */
+    if (g_nav_state == NAV_FAIL)
     {
-        printf("# TASK wp=%u (%.0f,%.0f): 未匹配到任务点, 跳过\r\n", wp, x, y);
+        printf("# TASK wp=%u: 导航已失败(why=%u), 丢弃本次到站事件\r\n",
+               (unsigned)wp, (unsigned)g_nav_fail_why);
         return;
     }
 
-    s_n  = n;
-    s_t0 = HAL_GetTick();
-    Nav_TaskBusy(1);
-    HAL_Delay(150);        /* 先让车停稳(不超 500ms), 再转车头, 避免边滑边转 */       /* 抑制看门狗(导航保持运行, 让它自己转) */
+    /* n 就是导航给的"第几个到站任务点"(1..8); 坐标匹配失败时用它兜底 */
+    {
+        uint8_t n_evt = n;
+        n = s_station_no(x, y);
+        if (n == 0u && n_evt >= 1u && n_evt <= 8u)
+        {
+            /* 2026-12-04: 位姿漂了几十毫米就匹配不上(+-30mm 窗口) -> 以前整站被跳过。
+               R1 航线的第 k 个到站任务点就是 k+1 号站(1 号站是出发点, 不发事件)。 */
+            n = (uint8_t)(n_evt + 1u);
+            printf("# TASK wp=%u (%.0f,%.0f): 坐标没匹配上, 按到站序号取 n=%u\r\n",
+                   (unsigned)wp, (double)x, (double)y, (unsigned)n);
+        }
+    }
+    if (n == 0u)
+    {
+        printf("# TASK wp=%u (%.0f,%.0f): 未匹配到任务点, 跳过\r\n",
+               (unsigned)wp, (double)x, (double)y);
+        return;
+    }
+
+    s_n     = n;
+    s_t0    = HAL_GetTick();
+    s_tries = 0;
+    Nav_TaskBusy(1);           /* 抑制看门狗(导航保持运行, 让它自己转) */
+    HAL_Delay(TASK_SETTLE_MS); /* 车已经被导航冻住了, 这里只等机械振动停 */
 
     {
         /* n:       1     2     3     4      5     6      7     8     9 */
@@ -705,16 +794,32 @@ void Task_Poll(void)
         printf("# TASK n=%u  wp=%u  (%.0f,%.0f) 当前车头=%.1f deg\r\n",
                n, wp, (double)x, (double)y, (double)(g_pose.yaw * 57.29578f));
 
-        if (s_face[n] < 900.0f)
+        if (s_face[n] >= 900.0f)
         {
-            printf("#   -> 转车头到 %.0f deg\r\n", (double)s_face[n]);
-            s_tgt = s_face[n] * 0.0174532925f;
-            Nav_AlignMid(s_face[n]);   /* 导航自己原地转, 完成自动回 NAV_RUN */
-            s_ph  = 1u;
+            s_ph = 2u;                 /* 这站不用转, 下个周期直接跑任务 */
         }
         else
         {
-            s_ph = 2u;      /* 这站不用转, 下个周期直接跑任务 */
+            float e0 = s_face[n] * 0.0174532925f - g_pose.yaw;
+
+            while (e0 >  3.14159265f) e0 -= 6.2831853f;
+            while (e0 < -3.14159265f) e0 += 6.2831853f;
+
+            s_tdeg = s_face[n];
+            s_tgt  = s_tdeg * 0.0174532925f;
+
+            if (e0 > -TASK_FACE_TOL && e0 < TASK_FACE_TOL)
+            {
+                /* 2026-12-04: 车头本来就对着 -> 不必再原地转 1~2 秒 */
+                printf("#   -> 车头已对准 %.0f deg, 不必转\r\n", (double)s_tdeg);
+                s_ph = 2u;
+            }
+            else
+            {
+                printf("#   -> 转车头到 %.0f deg\r\n", (double)s_tdeg);
+                Nav_AlignMid(s_tdeg);   /* 导航自己原地转, 完成自动回 NAV_RUN */
+                s_ph = 1u;
+            }
         }
     }
 }

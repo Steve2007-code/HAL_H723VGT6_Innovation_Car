@@ -4,6 +4,7 @@
 #include "Attitude.h"
 
 uint32_t Tick = 0;
+uint32_t g_sim_tick = 0;
 
 Chassis_t  g_chassis;
 float      g_ch_acc_v    = 0.45f;

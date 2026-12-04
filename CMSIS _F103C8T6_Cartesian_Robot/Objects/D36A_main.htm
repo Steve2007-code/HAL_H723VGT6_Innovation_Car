@@ -3,7 +3,7 @@
 <title>Static Call Graph - [.\Objects\D36A_main.axf]</title></head>
 <body><HR>
 <H1>Static Call Graph for image .\Objects\D36A_main.axf</H1><HR>
-<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060960: Last Updated: Fri Dec 04 14:41:56 2026
+<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060960: Last Updated: Fri Dec 04 22:50:33 2026
 <BR><P>
 <H3>Maximum Stack Usage =        380 bytes + Unknown(Functions without stacksize, Cycles, Untraceable Function Pointers)</H3><H3>
 Call chain for Maximum Stack Depth:</H3>
@@ -634,8 +634,8 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[81]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Cmd_ExecSub
 </UL>
 
-<P><STRONG><a name="[72]"></a>AutoRing_Tick</STRONG> (Thumb, 804 bytes, Stack size 24 bytes, auto_ring.o(i.AutoRing_Tick))
-<BR><BR>[Stack]<UL><LI>Max Depth = 112<LI>Call Chain = AutoRing_Tick &rArr; Stepper_MoveTo &rArr; axis_start &rArr; dir_write
+<P><STRONG><a name="[72]"></a>AutoRing_Tick</STRONG> (Thumb, 824 bytes, Stack size 16 bytes, auto_ring.o(i.AutoRing_Tick))
+<BR><BR>[Stack]<UL><LI>Max Depth = 104<LI>Call Chain = AutoRing_Tick &rArr; Stepper_MoveTo &rArr; axis_start &rArr; dir_write
 </UL>
 <BR>[Calls]<UL><LI><a href="#[5f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;YawTrack_SetAuto
 <LI><a href="#[7b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;YawTrack_GetTargetMrad
@@ -1179,7 +1179,7 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[45]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;main
 </UL>
 
-<P><STRONG><a name="[ce]"></a>Track_Update</STRONG> (Thumb, 206 bytes, Stack size 32 bytes, track.o(i.Track_Update))
+<P><STRONG><a name="[ce]"></a>Track_Update</STRONG> (Thumb, 342 bytes, Stack size 32 bytes, track.o(i.Track_Update))
 <BR><BR>[Stack]<UL><LI>Max Depth = 108<LI>Call Chain = Track_Update &rArr; Vision_Poll &rArr; parse_i
 </UL>
 <BR>[Calls]<UL><LI><a href="#[cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PID_Reset

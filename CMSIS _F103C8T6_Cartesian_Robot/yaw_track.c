@@ -113,7 +113,9 @@ void YawTrack_Update(int16_t dx, int16_t dy, uint8_t valid)
     /* 增量式 PD: P 提供刚度, D 提供阻尼（Q12 定点） */
     d = ((s_phi_f * YAW_KP_Q12) + (dphi * YAW_KD_Q12)) >> 12;
     /* Q12 截断补偿: 误差非零但被截成 0 时至少走 1 mrad, 否则永远进不了死区 */
-    if (d == 0 && s_phi_f != 0) d = (s_phi_f > 0) ? 4 : -4;   /* 微小误差最小步长 1->4, 确保能快速贴上去 */
+    /* 2026-12-04: 最小步长 4mrad -> 2mrad。4mrad(0.23 度)在末段是"一直
+       往前顶"的来源, 会让 yaw 在 ±2px 附近来回越界。 */
+    if (d == 0 && s_phi_f != 0) d = (s_phi_f > 0) ? 2 : -2;   /* 微小误差最小步长 */
     if (d >  YAW_RATE_MAX_MRAD) d =  YAW_RATE_MAX_MRAD;
     if (d < -YAW_RATE_MAX_MRAD) d = -YAW_RATE_MAX_MRAD;
     if (YAW_SIGN < 0) d = -d;

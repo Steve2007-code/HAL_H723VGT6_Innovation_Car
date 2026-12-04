@@ -143,7 +143,8 @@ int main(void)
         for (i = 0; i < (int)s_tn; i++)
         {
             if (s_ttask[i] && fabsf(s_tx[i] - 2075.0f) < 1.0f && fabsf(s_ty[i] - 1225.0f) < 1.0f) ok_scan = 1;
-            if (s_ttask[i] && fabsf(s_tx[i] - 350.0f) < 1.0f && fabsf(s_ty[i] - 1225.0f) < 1.0f) ok_store = 1;
+            /* 2026-12-04: 航线表里暂存区是 (375,1225), 断言原来写 350 永远不可能通过 */
+            if (s_ttask[i] && fabsf(s_tx[i] - 375.0f) < 1.0f && fabsf(s_ty[i] - 1225.0f) < 1.0f) ok_store = 1;
         }
         chk(ok_scan == 1, "scan-area stop (2075,1225) must be kept");
         chk(ok_store == 1, "temp-storage stop (350,1225) must be kept");
@@ -232,9 +233,38 @@ int main(void)
         }
         printf("STOPS %d bad=%d  final wp task=%d\n", stops, bad, s_wtask[s_wpn - 1]);
         /* 9 个任务站里, 最后一个(回启停区)是在航点表末尾由 DONE 分支硬停的 */
-        chk(stops == 8, "should stop at 8 intermediate task stations");
+        /* 2026-12-04: 9 个任务站里第 1 个就是出发点(不新增航点), 最后 1 个是航点表末尾
+           (由 DONE 分支硬停), 所以中间停站数 = 7 */
+        chk(stops == 7, "should stop at 7 intermediate task stations");
         chk(bad == 0, "every stop must be at a drawn task point");
         chk(s_wtask[s_wpn - 1] == 1, "last waypoint must be a task stop");
+    }
+
+    /* ---------------- 2c) 停车不飘: 到任务站必须立刻冻结导航 ---------------- */
+    {
+        int k, task_wp = -1;
+        for (k = 1; k < (int)s_wpn; k++)
+        {
+            if (s_wtask[k]) { task_wp = k; break; }
+        }
+        chk(task_wp > 0, "route must contain a task waypoint");
+        if (task_wp > 0)
+        {
+            s_pause = 0;
+            s_wpi   = (uint8_t)task_wp;
+            s_wp_next();                       /* 相当于中断里刚刚到站 */
+            chk(s_pause == 1, "arriving at a task waypoint must freeze the nav at once");
+            chk(s_task_evt == 1, "arriving at a task waypoint must raise a task event");
+            s_pause = 0;
+            s_task_evt = 0;
+        }
+        /* 普通拐点不许停 */
+        s_wpi = 1;
+        s_pause = 0;
+        s_wp_next();
+        chk(s_pause == 0, "a plain corner must NOT freeze the nav");
+        s_pause = 0;
+        s_task_evt = 0;
     }
 
     /* ---------------- 3) 单点导航 <<p>> 回归 (走 s_build_from_cells/s_ortho) ---------------- */

@@ -10,11 +10,15 @@
  * 参数
  *==========================================================================*/
 #define R_DZ             2        /* 对准死区(像素): ±2 */
-#define R_STABLE_MS      170u     /* = 30fps 下连续 5 帧都在死区 */
+/* 2026-12-04: 判据从"170ms 计时"改成"连续 3 帧 |dx|,|dy| <= R_DZ",
+   和 auto_pickup 的 PU_ALIGN_FRAMES 统一。计时法的问题: 相机掉一帧
+   照样累计时间, 会在只有 2 帧达标时就判"对准"。 */
+#define R_ALIGN_FRAMES   3u       /* 连续 3 帧都在 ±2px 内就判对准 */
+#define R_STABLE_MS      100u     /* 仅用于日志/兼容, 不再参与判据 */
 #define R_ALIGN_TO_MS   15000u  /* 对准总超时 */
 #define R_MOVE_TO_MS    8000u   /* 轴运动超时 */
 
-#define R_B_UP          20000u  /* B 抬起 */
+#define R_B_UP          22000u  /* B 抬起 */
 #define R_SCAN_B        9000u   /* 识别圆时 B 降到这个高度 */
 #define R_B_PPS         24000u  /* B 速度 = AutoPickup 的 PU_B_PPS */
 #define R_B_DOWN        0u      /* B 到环面 */
@@ -60,6 +64,10 @@ static uint32_t s_t0    = 0;       /* 进入本状态的时间 */
 static uint32_t s_ok_t0 = 0;       /* 视觉稳定起始 */
 
 /* 位姿表: 0 号不用, 1..3 */
+/* 2026-12-04: 对准帧计数(只在收到新视觉帧时 +1) */
+static uint32_t s_align_seen = 0;
+static uint8_t  s_align_cnt  = 0;
+
 static int32_t  s_pos_a[AUTO_RING_NUM + 1];
 static int32_t  s_yaw  [AUTO_RING_NUM + 1];
 static uint8_t  s_has  [AUTO_RING_NUM + 1];
@@ -191,6 +199,8 @@ void AutoRing_Tick(void)
         else if (s_ring == 2u) Vision_SendStr("<<ring 2>>");
         else                   Vision_SendStr("<<ring 3>>");
         s_ok_t0 = 0;
+        s_align_seen = 0;              /* 2026-12-04: 新圆, 帧计数清零 */
+        s_align_cnt  = 0;
         s_enter(R_S_SCAN_DOWN);        /* 边降 B 边对齐 */
         break;
 
@@ -204,17 +214,26 @@ void AutoRing_Tick(void)
     {
         int16_t dx = Track_GetDx();
         int16_t dy = Track_GetDy();
-        uint8_t ok;
-        /* 必须"视觉在死区内" 且 "B 已经降到 9000 停稳" 才算对好 */
-        ok = (Track_GetValid() && !Stepper_IsBusy(AXIS_B) &&
-              dx <= R_DZ && dx >= -R_DZ &&
-              dy <= R_DZ && dy >= -R_DZ) ? 1u : 0u;
-        if (ok)
+
+        /* 2026-12-04: 连续 3 帧 ±2px。只在收到【新的视觉帧】时数一次:
+           本函数 10ms 跑一次, 相机才 20~30fps, 不判帧号会把同一帧数 3 遍。 */
+        if (g_last_frame_ms != s_align_seen)
         {
-            if (s_ok_t0 == 0) s_ok_t0 = g_ms;
-            else if ((uint32_t)(g_ms - s_ok_t0) >= R_STABLE_MS) s_enter(R_S_ALIGN_LOCK);
+            s_align_seen = g_last_frame_ms;
+            if (Track_GetValid() &&
+                dx <= R_DZ && dx >= -R_DZ &&
+                dy <= R_DZ && dy >= -R_DZ)
+            {
+                if (s_align_cnt < 255u) s_align_cnt++;
+            }
+            else s_align_cnt = 0;
         }
-        else s_ok_t0 = 0;
+        /* 连续 3 帧都在死区 + B 轴已经降到 9000 停稳 -> 锁定 */
+        if (s_align_cnt >= R_ALIGN_FRAMES && !Stepper_IsBusy(AXIS_B))
+        {
+            s_ok_t0 = g_ms;
+            s_enter(R_S_ALIGN_LOCK);
+        }
 
         if (dt > R_ALIGN_TO_MS) s_fail(AUTO_RING_E_VISION);
         break;

@@ -13,8 +13,12 @@
  *==========================================================================*/
 
 #define NAV_WP_MAX        128
-#define NAV_ARRIVE_MM     10.0f    /* G9 P2: provincial deadband 0.5cm class */
+#define NAV_ARRIVE_MM     40.0f    /* 10->40mm: 车在 0.36m/s 进站时 1cm 停不住会冲过头, 4cm 正常刹停(视觉对准足够) */
 #define NAV_FINAL_MM      5.0f      /* 终点到达判据 (8->5, 实测原来总差 7.5mm) */
+/* 2026-12-04: task-mm —— 任务站(到站要停车做机械臂/视觉动作)的到达判据。
+   40mm 对"要拍照/对圆"的站太宽(停早了偏 4cm, 相机视野边缘畸变大);
+   12mm 兼顾精度和"不用蠕行太久"。普通拐点仍用 NAV_ARRIVE_MM。 */
+#define NAV_TASK_MM      12.0f
 #define NAV_PASS_MM       25.0f     /* 越过判据(沿段方向投影) */
 #define NAV_TURN_GATE    0.026f   /* 段航向偏差>2度: 先原地转向再平移
                                       (2->1 度: 为了压掉每圈累积的几度) */
@@ -131,7 +135,14 @@ extern volatile float   g_nav_dbg_cross, g_nav_dbg_fd, g_nav_dbg_t;  /* G4b diag
 void    Nav_RouteStart(uint8_t on);
 void    Nav_RoutePoll(void);        /* 主循环调用: 到点后推进下一点 */
 uint8_t Nav_RouteBusy(void);
+uint8_t Nav_PlanToStation(float x_mm, float y_mm);   /* 规划到下一站(末航点标为任务点) */
 void    Nav_ResumeAfterTask(void);   /* 任务做完后恢复路线 */
+/* 2026-12-04: 航线里还有没跑完的航点吗(1=有)。任务做完优先沿已装好的航线
+   续跑, 不再每站重新 A* —— 重规划会丢掉人画的圆角/带过拐点, 整圈慢一大截。 */
+uint8_t Nav_RouteLeft(void);
+/* 2026-12-04: 放弃"到点朝向"的原地对准(站内转不动/任务层等不及)。
+   不破坏航线: 有航线就回 NAV_RUN 继续推进, 否则停车。 */
+void    Nav_AlignCancel(void);
 uint8_t Nav_RouteIndex(void);
 
 /* 5x5 大格障碍封锁 (2026-11-30): 详细分界见 AStar.h 的 BIG_N 注释。

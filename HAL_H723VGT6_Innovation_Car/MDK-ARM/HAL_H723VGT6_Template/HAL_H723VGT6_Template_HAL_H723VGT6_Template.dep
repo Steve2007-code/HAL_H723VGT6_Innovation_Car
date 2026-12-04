@@ -56,11 +56,11 @@ I (./USER/inc/DM_IMU_L1_V1.0.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
 I (./USER/inc/Chassis.h)(0x6B114ECC)
 I (./USER/inc/Attitude.h)(0x6B0DDCA5)
-I (./USER/inc/Nav.h)(0x6B12A9CD)
+I (./USER/inc/Nav.h)(0x6B12CE94)
 I (./USER/inc/Debug.h)(0x6B0DDCA5)
 I (./USER/inc/Link.h)(0x6B0DDCA5)
-I (./USER/inc/Task.h)(0x6B12AB61)
-I (./USER/inc/Arm.h)(0x6B120235)
+I (./USER/inc/Task.h)(0x6B12CE94)
+I (./USER/inc/Arm.h)(0x6B12CE94)
 F (../Core/Src/stm32h7xx_it.c)(0x6B0DDCA5)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\stm32h7xx_it.o --omf_browse hal_h723vgt6_template\stm32h7xx_it.crf --depend hal_h723vgt6_template\stm32h7xx_it.d)
 I (../Core/Inc/main.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal.h)(0x6B0DDCA5)
@@ -1115,7 +1115,7 @@ F (.\USER\inc\DM_IMU_L1_V1.0.h)(0x6B0DDCA5)()
 F (.\USER\inc\Chassis.h)(0x6B114ECC)()
 F (.\USER\inc\Attitude.h)(0x6B0DDCA5)()
 F (.\USER\inc\AStar.h)(0x6B0DDCA5)()
-F (.\USER\inc\Nav.h)(0x6B12A9CD)()
+F (.\USER\inc\Nav.h)(0x6B12CE94)()
 F (.\USER\inc\Debug.h)(0x6B0DDCA5)()
 F (.\USER\inc\Link.h)(0x6B0DDCA5)()
 F (.\USER\src\2812LED.c)(0x6B0DDCA5)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\2812led.o --omf_browse hal_h723vgt6_template\2812led.crf --depend hal_h723vgt6_template\2812led.d)
@@ -1388,7 +1388,7 @@ I (./USER/inc/2812LED.h)(0x6B0DDCA5)
 I (./USER/inc/DMA.h)(0x6B0DDCA5)
 I (./USER/inc/Attitude.h)(0x6B0DDCA5)
 I (./USER/inc/Chassis.h)(0x6B114ECC)
-I (./USER/inc/Nav.h)(0x6B12A9CD)
+I (./USER/inc/Nav.h)(0x6B12CE94)
 F (.\USER\src\FourMotor_Coordination.c)(0x6B0DDCA5)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\fourmotor_coordination.o --omf_browse hal_h723vgt6_template\fourmotor_coordination.crf --depend hal_h723vgt6_template\fourmotor_coordination.d)
 I (./USER/inc/FourMotor_Coordination.h)(0x6B0DDCA5)
 I (../Core/Inc/main.h)(0x6B0DDCA5)
@@ -1564,7 +1564,7 @@ I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart_ex.h)(0x6B0DDCA5)
 I (./USER/inc/DM_IMU_L1_V1.0.h)(0x6B0DDCA5)
 I (D:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
-I (./USER/inc/Nav.h)(0x6B12A9CD)
+I (./USER/inc/Nav.h)(0x6B12CE94)
 F (.\USER\src\AStar.c)(0x6B0DDCA5)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\astar.o --omf_browse hal_h723vgt6_template\astar.crf --depend hal_h723vgt6_template\astar.d)
 I (D:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
 I (./USER/inc/AStar.h)(0x6B0DDCA5)
@@ -1608,10 +1608,10 @@ I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim_ex.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart_ex.h)(0x6B0DDCA5)
-F (.\USER\src\Nav.c)(0x6B12B0F8)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\nav.o --omf_browse hal_h723vgt6_template\nav.crf --depend hal_h723vgt6_template\nav.d)
+F (.\USER\src\Nav.c)(0x6B12CF50)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\nav.o --omf_browse hal_h723vgt6_template\nav.crf --depend hal_h723vgt6_template\nav.d)
 I (D:\Keil_v5\ARM\ARMCC\include\math.h)(0x60252378)
 I (D:\Keil_v5\ARM\ARMCC\include\stdio.h)(0x60252374)
-I (./USER/inc/Nav.h)(0x6B12A9CD)
+I (./USER/inc/Nav.h)(0x6B12CE94)
 I (../Core/Inc/main.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal.h)(0x6B0DDCA5)
 I (../Core/Inc/stm32h7xx_hal_conf.h)(0x6B0DDCA5)
@@ -1657,7 +1657,7 @@ I (./USER/inc/Attitude.h)(0x6B0DDCA5)
 I (./USER/inc/Time.h)(0x6B0DDCA5)
 I (./USER/inc/2812LED.h)(0x6B0DDCA5)
 I (./USER/inc/DMA.h)(0x6B0DDCA5)
-F (.\USER\src\Debug.c)(0x6B127D7E)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\debug.o --omf_browse hal_h723vgt6_template\debug.crf --depend hal_h723vgt6_template\debug.d)
+F (.\USER\src\Debug.c)(0x6B12CE94)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\debug.o --omf_browse hal_h723vgt6_template\debug.crf --depend hal_h723vgt6_template\debug.d)
 I (D:\Keil_v5\ARM\ARMCC\include\stdio.h)(0x60252374)
 I (D:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
 I (D:\Keil_v5\ARM\ARMCC\include\math.h)(0x60252378)
@@ -1703,9 +1703,9 @@ I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart_ex.h)(0x6B0DDCA5)
 I (./USER/inc/Chassis.h)(0x6B114ECC)
 I (./USER/inc/Attitude.h)(0x6B0DDCA5)
-I (./USER/inc/Nav.h)(0x6B12A9CD)
-I (./USER/inc/Task.h)(0x6B12AB61)
-I (./USER/inc/Arm.h)(0x6B120235)
+I (./USER/inc/Nav.h)(0x6B12CE94)
+I (./USER/inc/Task.h)(0x6B12CE94)
+I (./USER/inc/Arm.h)(0x6B12CE94)
 I (./USER/inc/AStar.h)(0x6B0DDCA5)
 I (./USER/inc/Time.h)(0x6B0DDCA5)
 I (./USER/inc/2812LED.h)(0x6B0DDCA5)
@@ -1716,7 +1716,7 @@ I (./USER/inc/Link.h)(0x6B0DDCA5)
 F (.\USER\src\Arm.c)(0x6B129513)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\arm.o --omf_browse hal_h723vgt6_template\arm.crf --depend hal_h723vgt6_template\arm.d)
 I (D:\Keil_v5\ARM\ARMCC\include\math.h)(0x60252378)
 I (D:\Keil_v5\ARM\ARMCC\include\stdio.h)(0x60252374)
-I (./USER/inc/Arm.h)(0x6B120235)
+I (./USER/inc/Arm.h)(0x6B12CE94)
 I (../Core/Inc/main.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal.h)(0x6B0DDCA5)
 I (../Core/Inc/stm32h7xx_hal_conf.h)(0x6B0DDCA5)
@@ -1756,12 +1756,12 @@ I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim_ex.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart_ex.h)(0x6B0DDCA5)
-I (./USER/inc/Nav.h)(0x6B12A9CD)
+I (./USER/inc/Nav.h)(0x6B12CE94)
 I (./USER/inc/Link.h)(0x6B0DDCA5)
-F (.\USER\src\Task.c)(0x6B12B2DB)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\task.o --omf_browse hal_h723vgt6_template\task.crf --depend hal_h723vgt6_template\task.d)
+F (.\USER\src\Task.c)(0x6B12CF8B)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\task.o --omf_browse hal_h723vgt6_template\task.crf --depend hal_h723vgt6_template\task.d)
 I (D:\Keil_v5\ARM\ARMCC\include\stdio.h)(0x60252374)
 I (D:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
-I (./USER/inc/Task.h)(0x6B12AB61)
+I (./USER/inc/Task.h)(0x6B12CE94)
 I (../Core/Inc/main.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal.h)(0x6B0DDCA5)
 I (../Core/Inc/stm32h7xx_hal_conf.h)(0x6B0DDCA5)
@@ -1802,8 +1802,8 @@ I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim_ex.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart_ex.h)(0x6B0DDCA5)
-I (./USER/inc/Arm.h)(0x6B120235)
-I (./USER/inc/Nav.h)(0x6B12A9CD)
+I (./USER/inc/Arm.h)(0x6B12CE94)
+I (./USER/inc/Nav.h)(0x6B12CE94)
 I (./USER/inc/Chassis.h)(0x6B114ECC)
 I (./USER/inc/Link.h)(0x6B0DDCA5)
 F (.\USER\src\Link.c)(0x6B128017)(--c99 --gnu -c --cpu Cortex-M7.fp.dp -D__MICROLIB -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc -I ../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32H7xx/Include -I ../Drivers/CMSIS/Include -I ./USER/inc-I.\RTE\_HAL_H723VGT6_Template-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32H723xx -D_RTE_ -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H723xx-o hal_h723vgt6_template\link.o --omf_browse hal_h723vgt6_template\link.crf --depend hal_h723vgt6_template\link.d)
@@ -1849,5 +1849,5 @@ I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim_ex.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h)(0x6B0DDCA5)
 I (../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart_ex.h)(0x6B0DDCA5)
 I (./USER/inc/DM_BLDC_Motor.h)(0x6B0DDCA5)
-I (./USER/inc/Nav.h)(0x6B12A9CD)
+I (./USER/inc/Nav.h)(0x6B12CE94)
 I (D:\Keil_v5\ARM\ARMCC\include\string.h)(0x6025237E)
