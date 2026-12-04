@@ -191,7 +191,7 @@ I (track.h)(0x6B0DDCA5)
 I (yaw_track.h)(0x6B0DDCA5)
 I (mcu_link.h)(0x6B0DDCA5)
 I (link_config.h)(0x6B0DDCA5)
-F (.\auto_pickup.c)(0x6B120235)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\auto_pickup.o --omf_browse .\objects\auto_pickup.crf --depend .\objects\auto_pickup.d)
+F (.\auto_pickup.c)(0x6B126022)(--c99 -c --cpu Cortex-M3 -g -O0 --apcs=interwork --split_sections-I.\RTE\Device\STM32F103C8-I.\RTE\_Target_1-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.9.0\CMSIS\Core\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include-D__UVISION_VERSION="539" -D_RTE_ -DSTM32F10X_MD -D_RTE_-o .\objects\auto_pickup.o --omf_browse .\objects\auto_pickup.crf --depend .\objects\auto_pickup.d)
 I (auto_pickup.h)(0x6B120235)
 I (D:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.2.0\Device\Include\stm32f10x.h)(0x5825386C)
 I (.\RTE\_Target_1\RTE_Components.h)(0x6B0DDCA5)

@@ -77,7 +77,7 @@ static const PuStep_t S_PU[] =
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_TRACK_ON,  0 },  /* 开视觉跟随 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_WAIT,      0 },  /* 等对准 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_LOCK,      0 },  /* 锁 yaw/A */
-    { PU_NA,     0, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* B 降到 0 抓取(料盘最低位) */
+    { PU_NA, 16000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* B 降到 16000 抓取 */
     { PU_NA, PU_NB, PU_NY,          50, 350, PU_ACT_NONE,      0 },  /* 爪50 夹住 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_LIGHT_OFF, 0 },  /* 关灯 */
     { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      0 },  /* ① B 抬 20000 */
@@ -95,7 +95,7 @@ static const PuStep_t S_PU[] =
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_TRACK_ON,  1 },  /* 开视觉跟随 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_WAIT,      1 },  /* 等对准 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_LOCK,      1 },  /* 锁 yaw/A */
-    { PU_NA,     0, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* B 降到 0 抓取(料盘最低位) */
+    { PU_NA, 16000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* B 降到 16000 抓取 */
     { PU_NA, PU_NB, PU_NY,          50, 350, PU_ACT_NONE,      1 },  /* 爪50 夹住 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_LIGHT_OFF, 1 },  /* 关灯 */
     { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      1 },  /* ① B 抬 20000 */
@@ -113,7 +113,7 @@ static const PuStep_t S_PU[] =
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_TRACK_ON,  2 },  /* 开视觉跟随 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_WAIT,      2 },  /* 等对准 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,  250, PU_ACT_LOCK,      2 },  /* 锁 yaw/A */
-    { PU_NA,     0, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* B 降到 0 抓取(料盘最低位) */
+    { PU_NA, 16000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* B 降到 16000 抓取 */
     { PU_NA, PU_NB, PU_NY,          50, 350, PU_ACT_NONE,      2 },  /* 爪50 夹住 */
     { PU_NA, PU_NB, PU_NY,      PU_NS,    0, PU_ACT_LIGHT_OFF, 2 },  /* 关灯 */
     { PU_NA, 20000, PU_NY,      PU_NS,    0, PU_ACT_NONE,      2 },  /* ① B 抬 20000 */

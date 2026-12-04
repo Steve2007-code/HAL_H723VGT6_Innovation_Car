@@ -30,7 +30,11 @@
   .taskRow .idx{width:16px;color:#8a8aa0}
   .taskRow .nm{flex:1;font-weight:600}
   .taskRow button{padding:1px 5px;font-size:11px}
+  .taskRow{cursor:pointer}
+  .taskRow.sel{background:#2f2f46;border-color:#ffd24a}
+  .taskRow .hdg{width:34px;text-align:right;color:#ff8f1f;font-size:10px}
   .typeBtn{padding:3px 7px;font-size:11px;margin:2px}
+  .hdgBtn.on{background:#ff8f1f;border-color:#ffb35c;color:#1c1c28}
 </style>
 </head>
 <body>
@@ -52,6 +56,22 @@
       <button id="btnClearTasks" class="danger">清空</button>
       <button id="btnImpTasks" style="margin-left:6px">导入</button>
     </div>
+
+    <h2>任务点 · 到点朝向</h2>
+    <div id="hdgRow">
+      <button class="typeBtn hdgBtn on" data-hdg="auto">自动</button>
+      <button class="typeBtn hdgBtn" data-hdg="90">↑ 90°</button>
+      <button class="typeBtn hdgBtn" data-hdg="0">→ 0°</button>
+      <button class="typeBtn hdgBtn" data-hdg="-90">↓ -90°</button>
+      <button class="typeBtn hdgBtn" data-hdg="180">← 180°</button>
+    </div>
+    <div style="margin-top:4px;display:flex;align-items:center;gap:6px">
+      <input type="number" id="hdgIn" min="-180" max="180" step="5" placeholder="自定义"
+        style="width:86px;background:#0f0f18;color:#e6e6f0;border:1px solid #33334a;
+               padding:4px 6px;border-radius:4px;font-size:12px">
+      <button id="hdgApply">应用</button>
+    </div>
+    <div class="tip" id="hdgTip" style="margin-top:6px">先在「任务流」里点一行选中任务点。</div>
 
     <h2>仿真（铁轨图上 A*）</h2>
     <button id="btnRun" class="go">开始</button>
@@ -78,7 +98,8 @@
       绿=行走轨迹　红虚线=铁轨<br>
       光标处的小车投影（270×290mm）：<b>蓝</b>=能停，<b>红</b>=压功能区/障碍<br>
       左键拖节点/任务点　中键拖动平移　滚轮缩放<br>
-      导出：<b>铁轨</b>=节点图（可整块替换源码）　<b>路径</b>=&lt;&lt;q&gt;&gt;/&lt;&lt;n&gt;&gt;/&lt;&lt;p&gt;&gt; 行驶路径　<b>任务</b>=&lt;&lt;task&gt;&gt; 任务流
+      点任务流里的一行 → 「到点朝向」设车头角度（橙色箭头），悬停在任务点上时车体投影按该角度旋转<br>
+      导出：<b>铁轨</b>=节点图（可整块替换源码）　<b>路径</b>=&lt;&lt;q&gt;&gt;/&lt;&lt;f&gt;&gt;/&lt;&lt;n&gt;&gt;/&lt;&lt;p&gt;&gt; 行驶路径　<b>任务</b>=&lt;&lt;task&gt;&gt; 任务流
     </div>
   </div>
 </div>
@@ -244,9 +265,12 @@ function fit(){
 
 /* ================= 任务 ================= */
 let mode='view', curType='grab', hoverW=null;
+let selTask=null;                       /* 选中的任务点（设到点朝向用） */
 let dragTask=null, dragOff={x:0,y:0};   /* 拖拽编辑任务点 */
 let dragNode=null, nodeOff={x:0,y:0};   /* 拖拽编辑铁轨节点 */
 let panning=false, panStart={x:0,y:0}, panView={x:0,y:0};   /* 中键平移 */
+/* 任务点的到点朝向(度, 0=右 90=上 -90=下 180=左)，null = 自动 */
+const hdgOf=t=> (t && t.f!==null && t.f!==undefined && isFinite(Number(t.f))) ? Number(t.f) : null;
 let tasks=[
   { x:2250,y:150, type:'start' }, { x:2075,y:1225,type:'scan'  },
   { x:1200,y:2050,type:'grab'  }, { x:1200,y:400, type:'rough' },
@@ -403,11 +427,24 @@ function draw(){
     ctx.beginPath(); ctx.arc(X,Y,7,0,7);
     ctx.fillStyle = sim.mode===ST.EXEC?'#e03030':'#2fd08a';
     ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+    /* 作业中：画出任务点设定的车头朝向 */
+    if(sim.mode===ST.EXEC){
+      const hd=hdgOf(tasks[sim.taskIdx]);
+      if(hd!==null){
+        const ang=hd*Math.PI/180;
+        ctx.beginPath(); ctx.moveTo(X,Y); ctx.lineTo(X+Math.cos(ang)*15, Y-Math.sin(ang)*15);
+        ctx.strokeStyle='#ff8f1f'; ctx.lineWidth=2.4; ctx.stroke();
+      }
+    }
   }
 
   /* 任务点 */
   tasks.forEach((t,i)=>{
     const X=sx(t.x), Y=sy(t.y), c=(TTYPE[t.type]||TTYPE.grab).color;
+    if(i===selTask){
+      ctx.beginPath(); ctx.arc(X,Y,12.5,0,7);
+      ctx.strokeStyle='#ffd24a'; ctx.lineWidth=2; ctx.stroke();
+    }
     ctx.beginPath(); ctx.arc(X,Y,8,0,7); ctx.fillStyle=c; ctx.fill();
     ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
     ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif';
@@ -415,6 +452,25 @@ function draw(){
     ctx.fillText(String(i+1), X, Y+0.5);
     ctx.fillStyle='rgba(255,255,255,.85)'; ctx.font='10px Microsoft YaHei';
     ctx.fillText((TTYPE[t.type]||TTYPE.grab).name, X, Y-16);
+
+    /* 到点朝向：橙色箭头 + 角度 */
+    const hd=hdgOf(t);
+    if(hd!==null){
+      const ang=hd*Math.PI/180, L=24;
+      const ex=X+Math.cos(ang)*L, ey=Y-Math.sin(ang)*L;
+      ctx.strokeStyle='rgba(0,0,0,.45)'; ctx.lineWidth=3.5;
+      ctx.beginPath(); ctx.moveTo(X,Y); ctx.lineTo(ex,ey); ctx.stroke();
+      ctx.strokeStyle='#ff8f1f'; ctx.lineWidth=2.2;
+      ctx.beginPath(); ctx.moveTo(X,Y); ctx.lineTo(ex,ey); ctx.stroke();
+      const back=ang+Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(ex,ey); ctx.lineTo(ex+Math.cos(back-0.45)*7, ey-Math.sin(back-0.45)*7);
+      ctx.moveTo(ex,ey); ctx.lineTo(ex+Math.cos(back+0.45)*7, ey-Math.sin(back+0.45)*7);
+      ctx.stroke();
+      ctx.fillStyle='#ff8f1f'; ctx.font='10px Consolas';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(hd+'°', X+Math.cos(ang)*(L+10), Y-Math.sin(ang)*(L+10));
+    }
   });
 
   /* 十字 + 车体投影 */
@@ -423,9 +479,19 @@ function draw(){
     ctx.strokeStyle='rgba(0,0,0,0.65)'; ctx.lineWidth=1;
     ctx.beginPath(); ctx.moveTo(CX,0); ctx.lineTo(CX,Hpx);
     ctx.moveTo(0,CY); ctx.lineTo(Wpx,CY); ctx.stroke();
-    /* 车体投影：能停(蓝) / 压到障碍(红)，朝向固定 π/2（同规划器） */
-    const bad=carHit(hoverW.x,hoverW.y,Math.PI/2);
-    drawCar(hoverW.x,hoverW.y,Math.PI/2, bad?'rgba(240,48,48,0.28)':'rgba(90,160,255,0.24)');
+    /* 车体投影：能停(蓝) / 压到障碍(红)。悬停在设了「到点朝向」的任务点上时按那个角度画 */
+    let hdCar=Math.PI/2;
+    {
+      let bi=-1, bd=1e9;
+      tasks.forEach((t,i)=>{
+        const f=hdgOf(t); if(f===null) return;
+        const d=Math.hypot(t.x-hoverW.x, t.y-hoverW.y);
+        if(d<bd){ bd=d; bi=i; }
+      });
+      if(bi>=0 && bd<=16/S()) hdCar=hdgOf(tasks[bi])*Math.PI/180;
+    }
+    const bad=carHit(hoverW.x,hoverW.y,hdCar);
+    drawCar(hoverW.x,hoverW.y,hdCar, bad?'rgba(240,48,48,0.28)':'rgba(90,160,255,0.24)');
   }
   if(hoverW){
     ctx.fillStyle='#8a8aa0'; ctx.font='12px Consolas';
@@ -447,23 +513,63 @@ function updateHUD(){
 /* ================= UI ================= */
 function renderTasks(){
   const el=document.getElementById('taskList');
-  if(!tasks.length){ el.innerHTML='<div class="tip">点「标任务点」后在地图上点</div>'; return; }
+  if(!tasks.length){ el.innerHTML='<div class="tip">点「标任务点」后在地图上点</div>'; updateHdgPanel(); return; }
   el.innerHTML = tasks.map((t,i)=>{
     const ty=TTYPE[t.type]||TTYPE.grab;
     const n=NODES[nearestNode(t)];
-    return `<div class="taskRow">
+    const hd=hdgOf(t);
+    return `<div class="taskRow${i===selTask?' sel':''}" onclick="selectTask(${i})">
       <span class="idx">${i+1}</span>
       <span class="nm" style="color:${ty.color}">${ty.name}</span>
-      <span style="color:#7a7a95;font-size:10px">→${n.name}</span>
-      <button onclick="moveTask(${i},-1)">↑</button>
-      <button onclick="moveTask(${i},1)">↓</button>
-      <button class="danger" onclick="delTask(${i})">×</button>
+      <span style="color:#7a7a95;font-size:10px" title="最近铁轨节点">→${n.name}</span>
+      <span class="hdg" title="到点朝向">${hd===null?'':hd+'°'}</span>
+      <button onclick="event.stopPropagation();moveTask(${i},-1)">↑</button>
+      <button onclick="event.stopPropagation();moveTask(${i},1)">↓</button>
+      <button class="danger" onclick="event.stopPropagation();delTask(${i})">×</button>
     </div>`;
   }).join('');
+  updateHdgPanel();
 }
+window.selectTask=i=>{ selTask=i; renderTasks(); draw(); };
 window.moveTask=(i,d)=>{ const j=i+d; if(j<0||j>=tasks.length) return;
-  [tasks[i],tasks[j]]=[tasks[j],tasks[i]]; renderTasks(); reset(); };
-window.delTask=i=>{ tasks.splice(i,1); renderTasks(); reset(); };
+  [tasks[i],tasks[j]]=[tasks[j],tasks[i]];
+  if(selTask===i) selTask=j; else if(selTask===j) selTask=i;
+  renderTasks(); reset(); };
+window.delTask=i=>{ tasks.splice(i,1);
+  if(selTask===i) selTask=null; else if(selTask!==null && selTask>i) selTask--;
+  renderTasks(); reset(); };
+
+/* ---------- 到点朝向 ---------- */
+function setTaskHdg(v){
+  if(selTask===null || selTask>=tasks.length){ alert('先在「任务流」里点一行选中任务点'); return; }
+  tasks[selTask].f = (v===null) ? null : Math.round(v);
+  renderTasks(); reset(); draw();
+}
+function updateHdgPanel(){
+  const t = (selTask!==null && selTask<tasks.length) ? tasks[selTask] : null;
+  const hd = hdgOf(t);
+  document.querySelectorAll('.hdgBtn').forEach(b=>{
+    const v=b.dataset.hdg;
+    b.classList.toggle('on', !!t && (v==='auto' ? hd===null : hd===Number(v)));
+  });
+  document.getElementById('hdgIn').value = (hd!==null) ? hd : '';
+  document.getElementById('hdgTip').textContent = t
+    ? ('选中 #'+(selTask+1)+' '+(TTYPE[t.type]||TTYPE.grab).name+' ('+t.x+','+t.y+')　到点朝向：'+(hd===null?'自动':hd+'°'))
+    : '先在「任务流」里点一行选中任务点。';
+}
+document.querySelectorAll('.hdgBtn').forEach(b=>{
+  b.onclick=()=>setTaskHdg(b.dataset.hdg==='auto' ? null : Number(b.dataset.hdg));
+});
+document.getElementById('hdgApply').onclick=()=>{
+  const el=document.getElementById('hdgIn');
+  if(el.value===''){ setTaskHdg(null); return; }
+  const v=Number(el.value);
+  if(!isFinite(v) || v<-180 || v>180){ alert('角度范围 -180 ~ 180（0=右 90=上 -90=下 180=左）'); return; }
+  setTaskHdg(v);
+};
+document.getElementById('hdgIn').addEventListener('keydown',e=>{
+  if(e.key==='Enter') document.getElementById('hdgApply').click();
+});
 
 document.getElementById('typeRow').innerHTML = Object.entries(TTYPE).map(([k,v])=>
   `<button class="typeBtn ${k==='grab'?'on':''}" data-t="${k}" style="border-color:${v.color}">${v.name}</button>`
@@ -594,15 +700,18 @@ cv.addEventListener('wheel',e=>{
 document.getElementById('btnRun').onclick=()=>{ if(!tasks.length){alert('先标任务点');return;} runAll(); };
 document.getElementById('btnStep').onclick=()=>{ if(!tasks.length){alert('先标任务点');return;} step(); };
 document.getElementById('btnReset').onclick=()=>reset();
-document.getElementById('btnClearTasks').onclick=()=>{ tasks=[]; renderTasks(); reset(); };
+document.getElementById('btnClearTasks').onclick=()=>{ tasks=[]; selTask=null; renderTasks(); reset(); };
 document.getElementById('btnImpTasks').onclick=()=>{
-  const txt=prompt('粘贴任务流（每行 <<task N type x y>>）');
+  const txt=prompt('粘贴任务流（每行 <<task N type x y [朝向]>>，朝向省略或 999 = 自动）');
   if(!txt) return;
-  const re=/<<task\s+\d+\s+(\w+)\s+(-?\d+)\s+(-?\d+)>>/g;
+  const re=/<<task\s+\d+\s+(\w+)\s+(-?\d+)\s+(-?\d+)(?:\s+(-?\d+))?>>/g;
   const arr=[]; let m;
-  while((m=re.exec(txt))) arr.push({type:m[1],x:parseInt(m[2]),y:parseInt(m[3])});
+  while((m=re.exec(txt))){
+    const f=(m[4]===undefined||Number(m[4])===999)?null:Number(m[4]);
+    arr.push({type:m[1], x:parseInt(m[2]), y:parseInt(m[3]), f});
+  }
   if(!arr.length){ alert('没解析到任务'); return; }
-  tasks=arr; renderTasks(); reset(); draw();
+  tasks=arr; selTask=null; renderTasks(); reset(); draw();
 };
 /* ---------- 导出：铁轨（节点图） ---------- */
 document.getElementById('btnExpRail').onclick=()=>{
@@ -651,21 +760,29 @@ document.getElementById('btnExpPath').onclick=()=>{
   if(pts.some(p=>p.kind==='node'))
     L.push('# <<n>> = 不停车途经点（同路线规划器 target 格式）；固件若还不认就把 <<n>> 换成 <<p>>');
   L.push('<<q '+Math.round(pts[0].x)+' '+Math.round(pts[0].y)+' 90>>');
+  let lastF=999;                       /* 上一个已下发的到点朝向，999=自动 */
   for(let i=1;i<pts.length;i++){
     const p=pts[i];
-    if(p.kind==='node')
+    if(p.kind==='node'){
       L.push('<<n '+Math.round(p.x)+' '+Math.round(p.y)+'>>          # 途经 '+NODES[p.ref].name);
-    else
+    }else{
+      const hd=hdgOf(tasks[p.ref]);
+      const f=(hd===null)?999:hd;
+      if(f!==lastF){ L.push('<<f '+f+'>>'); lastF=f; }   /* 到点朝向变了才下发 */
       L.push('<<p '+Math.round(p.x)+' '+Math.round(p.y)+'>>          # 任务'+(p.ref+1)+' '
-             +(TTYPE[tasks[p.ref].type]||TTYPE.grab).name);
+             +(TTYPE[tasks[p.ref].type]||TTYPE.grab).name+(hd===null?'':' 到点 '+hd+'°'));
+    }
   }
   document.getElementById('out').value=L.join('\n');
 };
 
 document.getElementById('btnExpTasks').onclick=()=>{
   if(!tasks.length){ alert('还没标任务点'); return; }
-  const L=['# 任务流 '+tasks.length+' 步'];
-  tasks.forEach((t,i)=> L.push('<<task '+(i+1)+' '+t.type+' '+t.x+' '+t.y+'>>'));
+  const L=['# 任务流 '+tasks.length+' 步　（末位 999 = 到点朝向自动）'];
+  tasks.forEach((t,i)=>{
+    const hd=hdgOf(t);
+    L.push('<<task '+(i+1)+' '+t.type+' '+t.x+' '+t.y+' '+(hd===null?999:hd)+'>>');
+  });
   document.getElementById('out').value=L.join('\n');
 };
 
