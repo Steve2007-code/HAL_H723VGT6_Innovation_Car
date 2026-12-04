@@ -1,6 +1,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "Arm.h"
+#include "Nav.h"   /* g_nav_main_beat */
 #include "Link.h"
 
 /*==========================================================================
@@ -493,8 +494,13 @@ static ArmErr s_flow(int32_t sub, uint32_t timeout_ms)
 
 ArmErr Arm_PickupAll(uint8_t batch, uint32_t timeout_ms)
 {
-    Link_SendM(20, (int32_t)(batch == 2u ? 2 : 1), 0, 2);   /* M,20,batch */
-    HAL_Delay(30);
+    /* 只有批次 2 才需要先告知 F103 用第 3 组颜色;
+       批次 1 直接发 M,12(和验证可用的 <<M 12>> 完全一致) */
+    if (batch == 2u)
+    {
+        Link_SendM(20, 2, 0, 2);
+        HAL_Delay(30);
+    }
     return s_flow(12, timeout_ms);                          /* M,12 */
 }
 ArmErr Arm_PlaceAll (uint32_t timeout_ms) { return s_flow(8,  timeout_ms); }

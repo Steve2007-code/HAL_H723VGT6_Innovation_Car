@@ -38,7 +38,8 @@
 #define POS_B_LIFT       20000
 
 /* ---- ⑤ 行驶避让位 / 上电收拢位 ---- */
-#define POS_TRAVEL_A      4000          /* 发车后行驶时 A 保持在 4000 */
+#define POS_TRAVEL_A      4000          /* 避让位 A: 转向/取放之间用 */
+#define POS_DRIVE_A       1000          /* 行驶位 A: 每站任务做完收臂用 */
 #define POS_RETRACT_A     1000          /* 上电回零后 A 收回到 1000 */
 #define POS_HOME_B       20000
 #define POS_HOME_YAW   (-115.0f)
@@ -71,7 +72,8 @@ void Task_RunStation(uint8_t n);   /* <<R StopN>>: 车不动, 只跑该站任务 */
 
 /* ---- 现成积木(随便调) ---- */
 void    Task_Home(void);                        /* 行驶避让位 A4000/B20000/-115 */
-void    Task_Retract(void);                     /* 收拢位 A1000/B20000/-115 */
+void    Task_Retract(void);
+void    Task_TravelAsync(void);    /* 发车时切避让位: 只发指令不等待(不阻塞主循环) */                     /* 收拢位 A1000/B20000/-115 */
 void    Task_LearnRings(void);                  /* 记录 1/2/3 号圆位姿(每站都要重记) */
 void    Task_TakeFromSlot(uint8_t slot);        /* ★ 从车上第 slot(0~2) 号槽取一件 */
 void    Task_PutOnRing(uint8_t ring, uint8_t stack);  /* 放到 ring 号圆, stack=1 用叠放高度 */

@@ -465,7 +465,7 @@ static void s_exec(char *ln, uint8_t framed)
             int on = s_atoi(&p);
             Nav_RouteStart((uint8_t)(on > 0 ? on : 0));
             /* 发车后机械臂切到行驶避让位 A=4000 */
-            if (on > 0 && Nav_RouteBusy()) Task_Home();   /* 1/2 选路线, 0 停 */
+            if (on > 0 && Nav_RouteBusy()) Task_TravelAsync();   /* 1/2 选路线, 0 停 */
         }
         break;
     }

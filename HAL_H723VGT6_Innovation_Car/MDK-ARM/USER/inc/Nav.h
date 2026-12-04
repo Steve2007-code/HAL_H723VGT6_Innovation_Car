@@ -59,7 +59,8 @@ void    Odom_Update(void);                   /* 5 ms, 中断里跑 */
 void    Nav_ResetPose(uint8_t row, uint8_t col);
 void    Nav_ResetPoseTo(uint8_t row, uint8_t col, float yaw_deg);  /* 指定真实车头角 */
 void    Nav_SetPoseMm(float x_mm, float y_mm, float yaw_deg);      /* 直接按 mm 设位姿 */
-void    Nav_RotateTo(float deg);                                   /* 原地转到指定角度 */
+void    Nav_RotateTo(float deg);
+void    Nav_AlignMid(float deg);    /* 路线中途到点朝向: 转完回到路线推进 */                                   /* 原地转到指定角度 */
 void    Nav_RotateBy(float deg);                                   /* 相对当前角度再转 deg */
 float   Nav_GetYawTarget(void);                                    /* 当前段目标航向 rad */
 void    Nav_SetTurnWz(float wz);                                   /* 原地转向限速 rad/s */
@@ -95,10 +96,13 @@ void    Nav_PrintInfo(void);
 /* 2026-12-01: <<F 0/1>> 1=不用横移纠偏(默认), 改成航向切回线 */
 void    Nav_SetNoStrafe(uint8_t on);
 uint8_t Nav_GetNoStrafe(void);
+uint8_t Nav_DestIsTask(void);      /* 1 = 当前目的地是任务点 */
 uint8_t Nav_DestIsTask(void);
 /* 2026-12-03: 到站任务联动 */
 void    Nav_HoldPause(uint8_t on);   /* 1=原地保持, 0=放行 */
-void    Nav_TaskBusy(uint8_t on);    /* 1=任务执行中(抑制 why=8) */
+void    Nav_TaskBusy(uint8_t on);
+uint8_t Nav_DockBusy(void);
+void    Nav_TaskEventTick(void);   /* 主循环调用: 车头对准完才发任务事件 */     /* 1 = 到点精对准(车头转向)进行中 */    /* 1=任务执行中(抑制 why=8) */
 uint8_t Nav_TakeTaskEvent(uint8_t *n, uint8_t *wp, float *x, float *y);      /* 1 = 当前目的地是任务点 */
 void    Nav_SetBackoff(float mm);
 float   Nav_GetBackoff(void);
@@ -127,6 +131,7 @@ extern volatile float   g_nav_dbg_cross, g_nav_dbg_fd, g_nav_dbg_t;  /* G4b diag
 void    Nav_RouteStart(uint8_t on);
 void    Nav_RoutePoll(void);        /* 主循环调用: 到点后推进下一点 */
 uint8_t Nav_RouteBusy(void);
+void    Nav_ResumeAfterTask(void);   /* 任务做完后恢复路线 */
 uint8_t Nav_RouteIndex(void);
 
 /* 5x5 大格障碍封锁 (2026-11-30): 详细分界见 AStar.h 的 BIG_N 注释。

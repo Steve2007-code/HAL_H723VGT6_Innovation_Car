@@ -40,6 +40,8 @@ static float   s_seg_x0 = 0.0f;         /* 当前段起点 */
 static float   s_seg_y0 = 0.0f;
 static float   s_dock_yaw = 0.0f;       /* 到点后对准的朝向 (rad) */
 static uint8_t s_dock_on  = 0;
+/* 2026-12-04: 1 = 这次对准是"路线中途的到点朝向", 完成回 NAV_RUN 而不是 NAV_DONE */
+static uint8_t s_mid_align = 0;
 
 /* 强制横移: 1 = 本段锁定车头, 只平移不转向 */
 uint8_t g_force_strafe = 0;
@@ -82,7 +84,8 @@ static uint8_t s_tn = 0;
 static uint8_t s_task_valid = 0;      /* 1 = s_ttask 由航线装载生成, 可信 */
 static uint8_t s_load_bad = 0;        /* 1 = 有作业点被障碍盖住/不可达, 不许起跑 */      /* 1 = s_ttask 由航线装载生成, 可信 */
 static uint8_t s_ttask[NAV_WP_MAX];   /* 与 s_tx/s_ty 平行: 1 = 任务点(到点停车) */
-static uint8_t s_wtask[NAV_WP_MAX];   /* 运行时的任务标记(中断只读) */
+static uint8_t s_wtask[NAV_WP_MAX];   /* 该航点是否任务点(停车) */
+static int16_t s_wf[NAV_WP_MAX];      /* 该航点的到点朝向(deg), 999=自动 */   /* 运行时的任务标记(中断只读) */
 #define NAV_GUIDE_MAX  40
 static float   s_gx[NAV_GUIDE_MAX];   /* 参考路径(世界 mm), 只给 A* 做引导 */
 static float   s_gy[NAV_GUIDE_MAX];
@@ -110,6 +113,12 @@ static volatile uint8_t s_done_pending = 0;
 /* 2026-12-03: 任务点标识 —— 到站时记录"这一站是不是任务点", 并在主循环打印一次事件,
    方便现场确认 / 以后挂机械臂动作。 */
 static uint8_t          s_done_task    = 0;
+/* 方案A: 到站后先等车头转到"到点朝向", 转完才发任务事件 */
+static uint8_t  s_evt_wait    = 0;
+static uint8_t  s_evt_wait_no = 0;
+static uint8_t  s_evt_wait_wp = 0;
+static float    s_evt_wait_x  = 0.0f;
+static float    s_evt_wait_y  = 0.0f;
 static volatile uint8_t s_task_evt_no  = 0;   /* 第几个任务点(1..9) */
 static uint8_t          s_task_no      = 0;
 static volatile uint8_t s_pause        = 0;   /* 1 = 到站后暂停推进 */
@@ -150,13 +159,24 @@ static void s_leg_close(void)
     s_done_task = (s_wpi < s_wpn && s_wtask[s_wpi]) ? 1u : 0u;
     if (s_done_task && s_task_no < 255u) s_task_no++;
     s_done_pending = 1;
-    if (s_done_task && !s_task_evt)
+    if (s_done_task && !s_task_evt && !s_evt_wait)
     {
-        s_task_evt    = 1;
-        s_task_evt_no = s_task_no;
-        s_task_evt_wp = s_wpi;
-        s_task_evt_x  = s_wpx[s_wpi];
-        s_task_evt_y  = s_wpy[s_wpi];
+        if (s_dock_on)      /* 还要转车头 -> 先挂起, 等 Nav_TaskEventTick 再发 */
+        {
+            s_evt_wait    = 1;
+            s_evt_wait_no = s_task_no;
+            s_evt_wait_wp = s_wpi;
+            s_evt_wait_x  = s_wpx[s_wpi];
+            s_evt_wait_y  = s_wpy[s_wpi];
+        }
+        else
+        {
+            s_task_evt    = 1;
+            s_task_evt_no = s_task_no;
+            s_task_evt_wp = s_wpi;
+            s_task_evt_x  = s_wpx[s_wpi];
+            s_task_evt_y  = s_wpy[s_wpi];
+        }
     }
 }
 
@@ -253,7 +273,7 @@ void Nav_SetCarrot(float mm)
 }
 float Nav_GetCarrot(void) { return s_carrot_mm; }
 
-static float s_turn_wz_max = 1.20f;
+static float s_turn_wz_max = 0.85f;   /* 1.20 -> 0.85: 降低转向速度, 减少原地打滑漂移 */
 /* 最小转向角速度: 麦轮原地转的静摩擦很大, 误差小的时候纯 P 输出只有 0.1 rad/s,
    车根本转不动 -> 卡在差 1~2 度处直到超时. 加个下限把它推过去. */
 #define NAV_TURN_MIN_WZ   0.18f   /* G18: 0.25 overshot at the gate */
@@ -520,6 +540,13 @@ void Nav_RotateBy(float deg)
 }
 
 /* 原地转到指定角度(度), 不移动. 进 NAV_ALIGN 状态, 转到位后自动回 IDLE. */
+/* 2026-12-04: 路线中途的到点朝向: 原地转到 deg, 完成后自动回到路线推进(不结束路线) */
+void Nav_AlignMid(float deg)
+{
+    s_mid_align = 1;
+    Nav_RotateTo(deg);
+}
+
 void Nav_RotateTo(float deg)
 {
     Nav_SetDockYaw(deg);
@@ -648,6 +675,7 @@ static void s_turn_ahead_update(void)
 /* 推进到下一航点: 新段起点=刚过的航点, 更新段航向 */
 static void s_wp_next(void)
 {
+    s_mid_align = 0;      /* 防御: 推进新航点时清掉中途对准标志 */
     s_turn_phase = 0;
     s_settle_ms  = 0;
     s_settle_t0  = 0;
@@ -852,11 +880,20 @@ void Nav_Update(void)
         wz = s_kp_yaw * yaw_err - s_kd_yaw * g_att.yaw_rate;
         /* 0.030 rad = 1.72 度, 太松: 实测总停在 1.5 度左右.
            收到 0.0087 rad = 0.5 度 */
-        if (fabsf(yaw_err) < 0.0087f)
+        if (fabsf(yaw_err) < 0.0350f)   /* 原 0.0087(0.5°) -> 2°, 避免最后几度转不动卡死 */
         {
             s_turn_ms = 0;
             Chassis_Hold();
-            g_nav_state = NAV_DONE;
+            s_dock_on = 0;                  /* 关键: 对准完成必须清掉, 否则后续任务事件被挂起 */
+            if (s_mid_align)
+            {
+                s_mid_align = 0;
+                g_nav_state = NAV_RUN;      /* 中途对准完成: 回路线推进 */
+            }
+            else
+            {
+                g_nav_state = NAV_DONE;     /* 路线终点对准 */
+            }
             return;
         }
         if (wz >  s_turn_wz_max) wz =  s_turn_wz_max;
@@ -1806,6 +1843,22 @@ uint8_t Nav_DestIsTask(void) { return s_dest_stop() ? 1u : 0u; }
 /* 2026-12-03: 到站任务联动接口 */
 void Nav_HoldPause(uint8_t on) { s_pause = on ? 1u : 0u; }
 void Nav_TaskBusy(uint8_t on)  { s_task_busy = on ? 1u : 0u; }
+
+/* 方案A: 主循环调用. 车头对准(到点朝向)完成后才把挂起的任务事件发出去 */
+void Nav_TaskEventTick(void)
+{
+    if (!s_evt_wait) return;
+    if (s_dock_on)   return;          /* 还在转, 下次再看 */
+    if (s_task_evt)  return;
+    s_evt_wait    = 0;
+    s_task_evt    = 1;
+    s_task_evt_no = s_evt_wait_no;
+    s_task_evt_wp = s_evt_wait_wp;
+    s_task_evt_x  = s_evt_wait_x;
+    s_task_evt_y  = s_evt_wait_y;
+}
+/* 1 = 到点精对准(转到到点朝向)还在进行中 */
+uint8_t Nav_DockBusy(void)     { return s_dock_on ? 1u : 0u; }
 uint8_t Nav_TakeTaskEvent(uint8_t *n, uint8_t *wp, float *x, float *y)
 {
     if (!s_task_evt) return 0;
@@ -1900,11 +1953,13 @@ void Nav_PrintInfo(void)
        注意 3/6 与 4/7 是重复点: 这是刻意的折返路线, 不是笔误。 */
 static const float s_r1_x[NAV_R1_N] =
 {
-  2250,   2075,   2075,   2075,   1200,   1200,    350,    350,    350,   1200,   1200,    350,    350,    350,   1200,   2075,   2250
+   2250, 2075, 2075, 2075, 1200, 1200, 375, 375, 375, 1200, 1200, 375, 375, 375,
+   1200, 2075, 2250,
 };
 static const float s_r1_y[NAV_R1_N] =
 {
-   150,    400,   1225,   2050,   2050,    400,    400,   1225,   2050,   2050,    400,    400,   1225,    400,    400,    400,    150
+   150, 375, 1225, 2050, 2050, 375, 375, 1225, 2050, 2050, 375, 375, 1225, 375,
+   375, 375, 150,
 };
 static const uint8_t s_r1_s[NAV_R1_N] =
 {
@@ -1914,13 +1969,15 @@ static const uint8_t s_r1_s[NAV_R1_N] =
    最后一点指定 90 度: 跑完车头朝上, 与出发点一致, 可以直接接着跑下一轮。 */
 static const int16_t s_r1_f[NAV_R1_N] =
 {
-  999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,   999,    90
+   999, 999, 90, 999, 0, 180, 999, 90, 999, 0, 180, 999, 90, 999,
+   999, 999, 90,
 };
 
 /* G65: 1 = 任务点(停车执行)，0 = 途经点(不停车) */
 static const uint8_t s_r1_task[NAV_R1_N] =
 {
-  1,   0,   1,   0,   1,   1,   0,   1,   0,   1,   1,   0,   1,   0,   1,   0,   1
+   1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0,
+   0, 0, 1,
 };
 
 
@@ -2482,6 +2539,15 @@ void Nav_RouteStart(uint8_t which)
     if (rt_line)
     {
         Nav_SetDockYaw(999.0f);      /* clear any dock from a previous run */
+        /* 逐航点到点朝向: 999 = 不转(交给 s_wp_next 武装 dock) */
+        {
+            uint16_t q;
+            for (q = 0; q < NAV_WP_MAX; q++)
+                s_wf[q] = (int16_t)999;
+            if (rt_f)
+                for (q = 0; q < (uint16_t)rt_n && q < NAV_WP_MAX; q++)
+                    s_wf[q] = (rt_f[q] != 999) ? (int16_t)rt_f[q] : (int16_t)999;
+        }
         s_line_final_yaw = (rt_f && rt_f[rt_n - 1] != 999)
                          ? (float)rt_f[rt_n - 1] : 999.0f;
     }
@@ -2667,6 +2733,30 @@ void Nav_SetSettleMs(uint16_t ms)
     if (ms <= 800u) g_nav_settle_ms = ms;   /* 超过 800ms 不接受, 防止把路线拖死 */
 }
 uint16_t Nav_GetSettleMs(void) { return g_nav_settle_ms; }
+
+/* 任务做完后恢复路线: 清掉转向/驻留/暂停状态, 回到 NAV_RUN */
+void Nav_ResumeAfterTask(void)
+{
+    /* 关键顺序: 先喂一次主循环心跳, 再清 s_task_busy,
+       否则 5ms 中断会看到“心跳停在 40 秒前”而判 why=8 */
+    g_nav_main_beat = Tick;
+    s_pause      = 0;
+    s_task_busy  = 0;
+    s_mid_align  = 0;
+    s_dock_on    = 0;
+    s_turn_phase = 0;
+    s_settle_ms  = 0;
+    s_settle_t0  = 0;
+    s_turn_ms    = 0;
+    s_yawfz_t0   = 0;      /* yaw 冻结计时 */
+    s_turn_prog_ms   = 0;  /* 转向进度检测 */
+    s_turn_last_yaw  = g_pose.yaw;
+    s_align_bad_t0   = 0;
+    s_eulerstuck_t0  = 0;
+    s_route_settle_ms = 0;
+    s_leg_t0     = Tick;   /* 关键: 重置本段起始时间, 否则任务占用 40s 后算出 95s 超时 */
+    if (s_route_on && g_nav_state != NAV_FAIL) g_nav_state = NAV_RUN;
+}
 
 uint8_t Nav_RouteBusy(void)  { return s_route_on; }
 uint8_t Nav_RouteIndex(void) { return s_route_i; }

@@ -2,6 +2,8 @@
 #include <string.h>
 #include "Task.h"
 #include "Nav.h"
+#include "Chassis.h"
+#include "Link.h"
 
 /*==========================================================================
  * 说明:
@@ -115,8 +117,8 @@ static void s_safe(float yaw)
  *==========================================================================*/
 void Task_Home(void)
 {
-    /* 行驶避让位: 发车后 A 保持 4000 */
-    s_flow_chk("travel", s_move(POS_TRAVEL_A, POS_HOME_B, POS_HOME_YAW, T_MOVE_MS));
+    /* 行驶位: 收臂 A=1000, B=20000, Yaw=-115 */
+    s_flow_chk("travel", s_move(POS_DRIVE_A, POS_HOME_B, POS_HOME_YAW, T_MOVE_MS));
 }
 void Task_Retract(void)
 {
@@ -427,6 +429,9 @@ void Task_StackAtRing(uint8_t ring)
  *   Task_PickupAll/PlaceAll/UnloadAll   F103 的固定位姿整段流程(不用视觉)
  *   Arm_MoveTo(a,b,yaw,ms)         想自己动轴时直接用
  *==========================================================================*/
+/* 原地把车头转到指定朝向(deg, 0=+X/右, 90=+Y/上), 用导航融合的 g_pose.yaw 闭环
+   只在本函数里控制底盘, 调用时导航已暂停, 不会冲突 */
+
 void Task_OnStop(uint8_t n)
 {
     uint8_t i;                     /* C90: 声明放函数开头, 不能写在 for 里 */
@@ -436,6 +441,7 @@ void Task_OnStop(uint8_t n)
     printf("#   [dry] station %u: arm not moved\r\n", n);
     return;
 #endif
+
 
     switch (n)
     {
@@ -567,28 +573,150 @@ void Task_RunStation(uint8_t n)
     Nav_HoldPause(0);
 }
 
+/* 发车瞬间把臂切到行驶避让位: 只下发指令, 立刻返回
+   (不能用 Arm_MoveTo: 它会等 yaw 转到位, 阻塞主循环 -> why=8) */
+void Task_TravelAsync(void)
+{
+#if TASK_ENABLE_ARM_ACTIONS
+    Link_SendM(3, -2007, 1800, 3);   /* yaw -115 deg */
+    Link_SendM(2, 20000, 0, 3);      /* B 20000 */
+    Link_SendM(1, 1000, 0, 3);       /* A 1000 (行驶时收回) */
+#endif
+}
+
+/* 按坐标把到站映射成任务点编号(1..9), 不怕 A* 插点/合并
+   同一坐标会去两次, 用访问计数区分: 第1次/第2次 */
+static uint8_t s_station_no(float x, float y)
+{
+    static const struct { float x, y; uint8_t n1, n2; } T[] = {
+        { 2250.0f,  150.0f, 1, 9 },   /* 启停区: 第1次=出发(空), 第2次=收臂 */
+        { 2075.0f, 1225.0f, 2, 2 },   /* 扫码点 */
+        { 1200.0f, 2050.0f, 3, 6 },   /* 夹取区: 批1 / 批2 */
+        { 1200.0f,  375.0f, 4, 7 },   /* 粗加工: 批1 / 批2 */
+        {  375.0f, 1225.0f, 5, 8 }    /* 暂存区: 批1 / 批2 */
+    };
+    static uint8_t s_visit[5];
+    uint8_t i;
+
+    for (i = 0; i < 5u; i++)
+    {
+        float dx = x - T[i].x, dy = y - T[i].y;
+        if (dx < 0.0f) dx = -dx;
+        if (dy < 0.0f) dy = -dy;
+        if (dx <= 60.0f && dy <= 60.0f)
+        {
+            uint8_t k = (s_visit[i] == 0u) ? T[i].n1 : T[i].n2;
+            if (s_visit[i] < 200u) s_visit[i]++;
+            return k;
+        }
+    }
+    return 0;
+}
+
 void Task_Poll(void)
 {
+    static uint8_t  s_ph = 0;      /* 0=收事件 1=等车头转向 2=跑任务 */
+    static uint8_t  s_n  = 0;
+    static uint32_t s_t0 = 0;
+    static float    s_tgt = 0.0f;
     uint8_t n = 0, wp = 0;
     float   x = 0.0f, y = 0.0f;
 
-    if (!Nav_TakeTaskEvent(&n, &wp, &x, &y)) return;
+    /* ---------- 阶段1: 导航正在原地转车头, 等它转完(不阻塞主循环) ---------- */
+    if (s_ph == 1u)
+    {
+        float e = s_tgt - g_pose.yaw;
+        while (e >  3.14159265f) e -= 6.2831853f;
+        while (e < -3.14159265f) e += 6.2831853f;
 
-    /* 只有需要真动作、且任务码还没拿到时才同步(避免主循环阻塞导致 why=8) */
+        /* 导航的 dock 还在转就等(它自己会转), 不自己塞速度 */
+        if (Nav_DockBusy() && (uint32_t)(HAL_GetTick() - s_t0) < 6000u)
+        {
+            return;
+        }
+
+        if (e > -0.035f && e < 0.035f)          /* 到位 */
+        {
+            Chassis_SetBodyVel(0.0f, 0.0f, 0.0f);
+            Chassis_Hold();
+            printf("#   -> 车头已到 %.1f deg\r\n", (double)(g_pose.yaw * 57.29578f));
+            s_ph = 2u;
+        }
+        else if ((uint32_t)(HAL_GetTick() - s_t0) > 6000u)   /* 超时 */
+        {
+            Chassis_SetBodyVel(0.0f, 0.0f, 0.0f);
+            Chassis_Hold();
+            printf("#   -> 转车头超时, 停在 %.1f deg\r\n", (double)(g_pose.yaw * 57.29578f));
+            s_ph = 2u;
+        }
+        else                                     /* 继续转(每个主循环重设一次) */
+        {
+            float wz = e * 2.5f;
+            if (wz >  1.2f) wz =  1.2f;
+            if (wz < -1.2f) wz = -1.2f;
+            Chassis_SetBodyVel(0.0f, 0.0f, wz);
+        }
+        return;
+    }
+
+    /* ---------- 阶段2: 车头已就位 -> 暂停导航 -> 跑任务 ---------- */
+    if (s_ph == 2u)
+    {
+        s_ph = 0u;
+        Nav_HoldPause(1);      /* 机械臂动作期间冻结导航, 不许转车头/开走 */
+        Nav_TaskBusy(1);
+
 #if TASK_ENABLE_ARM_ACTIONS
-    if (!Task_MissionOK()) Task_SyncMissionFromArm();
+        if (!Task_MissionOK()) Task_SyncMissionFromArm();
 #endif
 
-    printf("# TASK n=%u  wp=%u  (%.0f,%.0f)\r\n", n, wp, x, y);
+        printf("# TASK n=%u (车头已就位) -> 开始任务\r\n", s_n);
+        Task_OnStop(s_n);
 
-    Nav_HoldPause(1);
+        Nav_ResumeAfterTask();   /* 清状态 + 回到 NAV_RUN, 恢复路线推进 */
+        printf("#   [resume] state=%u wp=%u yaw=%.1f tgt=%.1f\r\n",
+               (unsigned)g_nav_state, (unsigned)g_nav_wp_index,
+               (double)(g_pose.yaw * 57.29578f),
+               (double)(Nav_GetYawTarget() * 57.29578f));
+        printf("# TASK n=%u done -> resume\r\n", s_n);
+        return;
+    }
+
+    /* ---------- 阶段0: 收到到站事件, 先把车头转到地图朝向 ---------- */
+    if (!Nav_TakeTaskEvent(&n, &wp, &x, &y)) return;
+
+    n = s_station_no(x, y);
+    if (n == 0u)
+    {
+        printf("# TASK wp=%u (%.0f,%.0f): 未匹配到任务点, 跳过\r\n", wp, x, y);
+        return;
+    }
+
+    s_n  = n;
+    s_t0 = HAL_GetTick();
     Nav_TaskBusy(1);
+    HAL_Delay(150);        /* 先让车停稳(不超 500ms), 再转车头, 避免边滑边转 */       /* 抑制看门狗(导航保持运行, 让它自己转) */
 
-    Task_OnStop(n);
+    {
+        /* n:       1     2     3     4      5     6      7     8     9 */
+        static const float s_face[10] =
+            { 0.0f, 999.0f, 90.0f, 0.0f, 180.0f, 90.0f, 0.0f, 180.0f, 90.0f, 90.0f };
 
-    Nav_TaskBusy(0);
-    Nav_HoldPause(0);
-    printf("# TASK n=%u done -> resume\r\n", n);
+        printf("# TASK n=%u  wp=%u  (%.0f,%.0f) 当前车头=%.1f deg\r\n",
+               n, wp, (double)x, (double)y, (double)(g_pose.yaw * 57.29578f));
+
+        if (s_face[n] < 900.0f)
+        {
+            printf("#   -> 转车头到 %.0f deg\r\n", (double)s_face[n]);
+            s_tgt = s_face[n] * 0.0174532925f;
+            Nav_AlignMid(s_face[n]);   /* 导航自己原地转, 完成自动回 NAV_RUN */
+            s_ph  = 1u;
+        }
+        else
+        {
+            s_ph = 2u;      /* 这站不用转, 下个周期直接跑任务 */
+        }
+    }
 }
 
 void Task_SyncMissionFromArm(void)
@@ -598,7 +726,7 @@ void Task_SyncMissionFromArm(void)
     uint8_t i, k;
 
     if (Task_MissionOK()) return;
-    if (!Arm_GetMissionCode(g, 1200u)) return;
+    if (!Arm_GetMissionCode(g, 200u)) return;   /* 只查一次, 别阻塞主循环(why=8) */
 
     for (i = 0; i < 4u; i++)
     {

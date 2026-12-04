@@ -42,4 +42,5 @@ hal_h723vgt6_template\arm.o: ../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_t
 hal_h723vgt6_template\arm.o: ../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim_ex.h
 hal_h723vgt6_template\arm.o: ../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h
 hal_h723vgt6_template\arm.o: ../Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart_ex.h
+hal_h723vgt6_template\arm.o: ./USER/inc/Nav.h
 hal_h723vgt6_template\arm.o: ./USER/inc/Link.h
