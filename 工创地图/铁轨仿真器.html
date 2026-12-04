@@ -672,5 +672,41 @@ document.getElementById('btnExpTasks').onclick=()=>{
 window.addEventListener('resize',resize);
 resize(); renderTasks(); reset();
 </script>
+
+<!-- ===== 任务点到达朝向(到达时的车头方向) ===== -->
+<div style="position:fixed;left:8px;bottom:8px;background:#1b1b28ee;border:1px solid #3a3a55;
+            border-radius:6px;padding:6px 8px;font:12px/1.5 Consolas,monospace;color:#cfcfe0;z-index:9999">
+  <div style="font-weight:700;margin-bottom:4px;color:#fff">任务点到达朝向 (0°=+X, 逆时针)</div>
+  <div id="hxList"></div>
+</div>
+<script>
+(function () {
+  function ang(ax, ay, bx, by) {
+    var d = Math.atan2(by - ay, bx - ax) * 180 / Math.PI;
+    return d;
+  }
+  function wrap(d) { while (d > 180) d -= 360; while (d <= -180) d += 360; return d; }
+  function render() {
+    var box = document.getElementById('hxList');
+    if (!box || typeof tasks === 'undefined' || !tasks.length) return;
+    var out = '', i, n = tasks.length, arriv, leave, t, prev, next;
+    for (i = 0; i < n; i++) {
+      t = tasks[i];
+      prev = tasks[(i - 1 + n) % n];
+      next = tasks[(i + 1) % n];
+      arriv = (i === 0) ? null : wrap(ang(prev.x, prev.y, t.x, t.y));
+      leave = (i === n - 1) ? null : wrap(ang(t.x, t.y, next.x, next.y));
+      out += '<div>#' + (i + 1) + ' (' + t.x + ',' + t.y + ')  ' +
+             '到达 <b style="color:#7ee">' + (arriv === null ? '—' : arriv.toFixed(1) + '°') + '</b>' +
+             '　离开 <span style="color:#ea7">' + (leave === null ? '—' : leave.toFixed(1) + '°') + '</span></div>';
+    }
+    box.innerHTML = out;
+  }
+  /* 拖动任务点后自动刷新 */
+  setInterval(render, 500);
+  render();
+})();
+</script>
+
 </body>
 </html>

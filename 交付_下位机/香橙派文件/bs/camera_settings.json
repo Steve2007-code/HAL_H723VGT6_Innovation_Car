@@ -1,0 +1,11 @@
+{
+  "cam": 2,
+  "res": "640x480",
+  "exposure": 38.0,
+  "brightness": 0.0,
+  "gain": 0.0,
+  "auto_wb": 0.0,
+  "soft_gain": 1.0,
+  "updated": "2026-12-04 06:47:55",
+  "com": "/dev/ttyUSB0"
+}

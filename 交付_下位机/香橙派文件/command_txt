@@ -1,0 +1,79 @@
+RING_P2=80 RING_RMIN=75 RING_RMAX=140 RING_MIN_DIST=120 CAM=0 LINK=print bash start.sh
+
+RING_DEBUG=1 RING_P2=80 RING_RMIN=75 RING_RMAX=140 RING_MIN_DIST=120 CAM=2 LINK=print bash start.sh
+
+(base) HwHiAiUser@orangepiaipro:~/Steve_folder/物料识别$ RING_DEBUG=1 RING_P2=80 RING_RMIN=75 RING_RMAX=140 RING_MIN_DIST=120 CAM=0 LINK=print bash start.sh
+==============================================================
+  一键启动 · 任务一抓取
+  BACKEND = om     MODEL = <run_task1.sh 自动选>
+  LINK    = print        COM   = <默认 /dev/ttyUSB0>
+  DISPLAY = :0      SHOW  = 1
+  覆盖示例： TASK2=1 bash start.sh  /  SHOW=0 bash start.sh  /  LINK=serial bash start.sh
+  [提示] 没发现 /dev/ttyUSB*，报文只打印不发送；接上 CH340 后自动切 serial
+==============================================================
+----------------------------------------------
+  CAM    = 0  [手动指定]   (640x480 MJPG 30fps)
+  COM    = /dev/ttyUSB0  @ 115200
+  TASK   = 4     LINK = print
+  BACKEND= om  MODEL= best_top.om  IMGSZ= 640
+  >> Ascend 310B4 NPU 推理（pyACL / best_top.om）
+  TOL=2000  MOTION_TOL=100000  LOCK_FRAMES=1  TOP_FROM=box
+  SHOW   = 1    DISPLAY = :0
+----------------------------------------------
+  ISP 复位 /dev/video0：AE=手动  曝光=100  仅 core（附加控件默认不写）
+显示模式：开窗口 imshow
+[OM] best_top.om
+[OM] 输入 4915200 B (4.69 MB, 4 B/元素)   输出 201600 B (4 B/元素)
+[OM] dtype: 输入 float32 / 输出 float32  (自动推断)  device=0
+[OM] 预期输入元素 1228800、输出元素 50400
+[后端] Ascend NPU (pyACL)  best_top.om  imgsz=640  device=0
+[ISP] 锁定 /dev/video0：exposure_auto=1(手动)  曝光=100  gain/gamma/brightness 归零  [OK]
+相机 0  实际 640x480  fourcc=MJPG  目标 MJPG
+地面圆参数（720p 基准 ×0.67）：minDist=80  r=50~93  p1=120 p2=80
+[ISP] 守护线程已启动：5 Hz（ISP_GUARD_HZ=0 关闭）
+曝光固定=100  范围[100,400]  GAM=100  BRI=0  GAIN=0  [AE 关死]
+低延时: BUFSIZE=2  TX_GAP=0.000s  TOP_FAST=1  SHOW=on  ISP守护=5Hz
+亮度归一化: on  目标 mean=128  平滑=0.80  限幅[0.50,1.80]  (NORM_EN=0 关 / NORM_DEBUG=1 看归一化后均值)
+q 退出   s 存帧   t 打印顶心   j/l/i/k 挪标定点
+0/1/2/3 切地面圆模式与目标环（0=不跟踪；收到 <<color N>> 切回物料）
+e/r 明暗(粗 ±10)   b/v 明暗(细 ±5)   m/n gamma   g/h 增益   w 重发核心
+（全小写单键，不用 Shift；每组左键减小、右键增大）
+固定曝光=100，运行时不碰曝光时间 —— 单写它会让固件重跑 3A 补偿、画面来回跳
+AE 已关 + 只写核心曝光控件；默认不碰白平衡/背光/对比度(会叫醒 AE)
+真实范围 BRI[-64,64] GAM[72,500] GAIN[0,100]；亮度/增益别拉满，会放大底噪
+曝光只在启动时由 EXP_FIXED 决定（默认 100，平衡点）；换值 EXP_FIXED=140 bash start.sh
+关守护对比：ISP_GUARD_HZ=0；关整个锁定：EXP_LOCK=0
+标定点偏移：dx=+0  dy=+0 像素（对准点 = 顶心 + 此偏移）
+信号通道：仅打印（不真发）   协议 <<X,dx,Y,dy>>（无目标发 <<X,9999,Y,9999>>）
+容差 2000px   连 1 帧才发
+串口命令：未启用（要收命令需 --link serial 且不加 --no-cmd）
+目标点 = 画面中心上移 100px，偏差与对准均以它为准
+任务码：绿(4)　共 1 只，当前第 1 只
+/home/HwHiAiUser/Steve_folder/物料识别/om_backend.py:159: Warning: acl.util.numpy_to_ptr will be deprecated. Please use acl.util.bytes_to_ptr instead.
+  p = fn(arr)
+fps   3.1  obj 0  mean 166  goal -    d -      TX  0.0Hz  <<X,9999,Y,9999>>
+/home/HwHiAiUser/Steve_folder/物料识别/om_backend.py:159: Warning: acl.util.numpy_to_ptr will be deprecated. Please use acl.util.bytes_to_ptr instead.
+  p = fn(arr)
+/home/HwHiAiUser/Steve_folder/物料识别/om_backend.py:159: Warning: acl.util.numpy_to_ptr will be deprecated. Please use acl.util.bytes_to_ptr instead.
+  p = fn(arr)
+/home/HwHiAiUser/Steve_folder/物料识别/om_backend.py:159: Warning: acl.util.numpy_to_ptr will be deprecated. Please use acl.util.bytes_to_ptr instead.
+  p = fn(arr)
+/home/HwHiAiUser/Steve_folder/物料识别/om_backend.py:159: Warning: acl.util.numpy_to_ptr will be deprecated. Please use acl.util.bytes_to_ptr instead.
+  p = fn(arr)
+fps  14.8  obj 0  mean 186  goal -    d -      TX  8.1Hz  <<X,9999,Y,9999>>
+/home/HwHiAiUser/Steve_folder/物料识别/om_backend.py:159: Warning: acl.util.numpy_to_ptr will be deprecated. Please use acl.util.bytes_to_ptr instead.
+  p = fn(arr)
+/home/HwHiAiUser/Steve_folder/物料识别/om_backend.py:159: Warning: acl.util.numpy_to_ptr will be deprecated. Please use acl.util.bytes_to_ptr instead.
+  p = fn(arr)
+  [按键] 地面圆模式，目标环 2
+  [ring2] hough (302.8,232.9) r=72.7 -> use (302.8,232.9) r=72.7  TRACK  found=3 lost=0
+  [ring2] hough (303.0,233.0) r=71.0 -> use (301.8,233.9) r=72.7  TRACK  found=3 lost=0
+本次未调参，不改写 camera_settings.json（避免把固件毒值写回）
+共发出 28 帧报文，失败 0 次。
+Traceback (most recent call last):
+  File "/home/HwHiAiUser/Steve_folder/物料识别/live_detect_pi.py", line 1699, in <module>
+    main()
+  File "/home/HwHiAiUser/Steve_folder/物料识别/live_detect_pi.py", line 1467, in main
+    _tx(last_line)
+TypeError: 'float' object is not callable
+

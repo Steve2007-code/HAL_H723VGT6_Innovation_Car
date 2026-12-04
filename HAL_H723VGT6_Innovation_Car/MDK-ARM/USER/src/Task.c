@@ -431,6 +431,12 @@ void Task_OnStop(uint8_t n)
 {
     uint8_t i;                     /* C90: 声明放函数开头, 不能写在 for 里 */
 
+#if !TASK_ENABLE_ARM_ACTIONS
+    /* dry 模式: 不跑任何任务流程, 只打一行 */
+    printf("#   [dry] station %u: arm not moved\r\n", n);
+    return;
+#endif
+
     switch (n)
     {
     /* ---- 1 启停区: 出发 ---- */
@@ -542,7 +548,11 @@ void Task_RunStation(uint8_t n)
     Task_SyncMissionFromArm();
 
     /* 需要任务码的站: 码不全就不动, 避免环号=0 跑到错位置 */
+#if TASK_ENABLE_ARM_ACTIONS
     if ((n == 4u || n == 5u || n == 7u || n == 8u) && !Task_MissionOK())
+#else
+    if (0)      /* dry 模式(不动机械臂): 不拦截, 方便只跑路线调朝向 */
+#endif
     {
         printf("#   !! 没有任务码(颜色/环号全是0), 拒绝执行 n=%u\r\n", n);
         printf("#      先扫码(F103 LCD 会显示码), 或 <<W 213+123+321+321>> 手动设\r\n");
@@ -564,11 +574,20 @@ void Task_Poll(void)
 
     if (!Nav_TakeTaskEvent(&n, &wp, &x, &y)) return;
 
-    Task_SyncMissionFromArm();
+    /* 只有需要真动作、且任务码还没拿到时才同步(避免主循环阻塞导致 why=8) */
+#if TASK_ENABLE_ARM_ACTIONS
+    if (!Task_MissionOK()) Task_SyncMissionFromArm();
+#endif
 
     printf("# TASK n=%u  wp=%u  (%.0f,%.0f)\r\n", n, wp, x, y);
 
-    Task_RunStation(n);
+    Nav_HoldPause(1);
+    Nav_TaskBusy(1);
+
+    Task_OnStop(n);
+
+    Nav_TaskBusy(0);
+    Nav_HoldPause(0);
     printf("# TASK n=%u done -> resume\r\n", n);
 }
 

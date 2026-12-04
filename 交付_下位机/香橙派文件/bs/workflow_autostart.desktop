@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vision Workflow
+Comment=开机自动启动视觉工作流（workflow.py）
+# ★ 装到板上后，如果目录不是这个路径，改下面 Exec 和 Path 两行即可
+Exec=/home/HwHiAiUser/Steve_folder/物料识别/start_workflow.sh
+Path=/home/HwHiAiUser/Steve_folder/物料识别
+Terminal=false
+X-GNOME-Autostart-enabled=true
